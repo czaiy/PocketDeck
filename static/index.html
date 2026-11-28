@@ -953,10 +953,13 @@ document.addEventListener('click', e => {
 // ③ click 拦截窗口 150ms(手势收尾起算) 覆盖迟到 click; 触摸 end 位移>40 即翻页(不再依赖 move 事件来过)
 // ④ 动作级保险: 所有按钮入口 kpLocked() 复核锁状态, 事件层漏了也发不出请求
 const keypages = $('#keypages');
-let kpPage = 0, kpTouchX = null, kpMoved = false;
-let kpPx = null, kpPy = null, kpSwipe = false, kpLockUntil = 0;   // pointer 层滑动跟踪(仅 touch, 鼠标绕过)
+let kpPage = 0, kpTouchX = null, kpMoved = false, kpMovedAt = 0;
+let kpPx = null, kpPy = null, kpSwipe = false, kpSwipeAt = 0, kpLockUntil = 0;   // pointer 层滑动跟踪(仅 touch, 鼠标绕过)
 function kpLock(holdMs) { kpLockUntil = Date.now() + (holdMs || 150); }   // 手势收尾宽限期: 迟到 click 都在 touchend 后 ~10ms 内, 150ms 足够
-function kpLocked() { return kpMoved || kpSwipe || Date.now() < kpLockUntil; }
+function kpLocked() {   // 全部条件带时间戳自动过期: 手势异常(触摸被浏览器接管等)卡死也会在 600ms 内自愈
+  const now = Date.now();
+  return (kpMoved && now - kpMovedAt < 600) || (kpSwipe && now - kpSwipeAt < 600) || now < kpLockUntil;
+}
 function setKeyPage(p) {
   kpPage = Math.min(2, Math.max(0, p));
   keypages.style.transform = `translateX(-${kpPage * 33.3333}%)`;
@@ -971,7 +974,10 @@ keypop.addEventListener('touchstart', e => {
   kpMoved = false;
 }, { passive: true });
 keypop.addEventListener('touchmove', e => {
-  if (kpTouchX !== null && Math.abs(e.touches[0].clientX - kpTouchX) > 14) kpMoved = true;
+  if (kpTouchX !== null && Math.abs(e.touches[0].clientX - kpTouchX) > 14) { kpMoved = true; kpMovedAt = Date.now(); }
+}, { passive: true });
+keypop.addEventListener('touchcancel', () => {   // 手势被浏览器接管: 立即解锁, 不留卡死锁
+  kpTouchX = null; kpMoved = false; kpLock();
 }, { passive: true });
 keypop.addEventListener('touchend', e => {
   if (kpTouchX === null) return;
@@ -991,7 +997,7 @@ keypop.addEventListener('pointerdown', e => {
 }, true);
 keypop.addEventListener('pointermove', e => {
   if (e.pointerType !== 'touch' || kpPx === null) return;
-  if (Math.hypot(e.clientX - kpPx, e.clientY - kpPy) > 14) kpSwipe = true;
+  if (Math.hypot(e.clientX - kpPx, e.clientY - kpPy) > 14) { kpSwipe = true; kpSwipeAt = Date.now(); }
 }, true);
 ['pointerup', 'pointercancel'].forEach(ev =>
   keypop.addEventListener(ev, e => {
