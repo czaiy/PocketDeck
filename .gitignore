@@ -32,3 +32,9 @@ tests/wheel/
 # 一次性实机探测脚本
 tests/live_walk.py
 tests/real_site_*.py
+
+# AI 会话产物: 日志/备份/临时
+@AutomationLog.txt
+backup_yh_*/
+server.py.bak-*
+*.bak-*
