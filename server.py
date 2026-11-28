@@ -1049,14 +1049,63 @@ def press_key(key: str) -> None:
         pyautogui.press(key)
 
 
-def combo(keys: list) -> None:
+# ---- 修饰键挂起(Alt+Tab 连跳模式): 长按开模式=Alt↓, 点按=Tab, 长按关=Alt↑ ----
+# 必须防卡键: 手机断连/忘关会让 Alt 全局卡住(电脑键盘全被 Alt 修饰) —— 10s watchdog 自动抬起。
+_MOD_TIMER = None
+_MOD_KEYS = {"win": KbKey.cmd, "ctrl": KbKey.ctrl, "alt": KbKey.alt, "shift": KbKey.shift}   # pynput 的 win 键在 Windows 上叫 cmd
+
+
+def mod_hold(name: str, down: bool) -> None:
+    global _MOD_TIMER
+    k = _MOD_KEYS.get(name)
+    if k is None:
+        raise ValueError(f"非可挂起修饰键: {name}")
+    if DRY:
+        log(f"DRYRUN {'挂起' if down else '抬起'} {name}")
+        return
+
+    def _auto_release():
+        try:
+            _KB.release(k)
+            log(f"watchdog: {name} 挂起超 10s 自动抬起(防卡键)")
+        except Exception:
+            pass
+
+    if down:
+        _KB.press(k)
+        if _MOD_TIMER:
+            _MOD_TIMER.cancel()
+        _MOD_TIMER = threading.Timer(10.0, _auto_release)
+        _MOD_TIMER.daemon = True
+        _MOD_TIMER.start()
+    else:
+        _KB.release(k)
+        if _MOD_TIMER:
+            _MOD_TIMER.cancel()
+            _MOD_TIMER = None
+
+
+def combo(keys: list, n: int = 1) -> None:
+    """组合键; n>1 时语义=修饰键按住、末位键连击 n 次(Alt+Tab 连跳窗口):
+    Windows 切换器只在 Alt 按住期间展开, 完整 hotkey 一按一抬只会在最近两窗来回。"""
     for k in keys:
         if k not in COMBO_WHITELIST:
             raise ValueError(f"组合键不在白名单: {k}")
+    n = max(1, min(20, int(n)))   # 钳制: 防误传大数狂按
     if DRY:
-        log(f"DRYRUN 组合键 {'+'.join(keys)}")
-    else:
+        log(f"DRYRUN 组合键 {'+'.join(keys)} x{n}")
+    elif n == 1 or len(keys) == 1:
         pyautogui.hotkey(*keys)
+    else:
+        mods, last = keys[:-1], keys[-1]
+        try:
+            for k in mods:
+                pyautogui.keyDown(k)
+            for _ in range(n):
+                pyautogui.press(last)
+        finally:
+            for k in reversed(mods):   # 中途异常也必须抬起修饰键, 防全局卡键
+                pyautogui.keyUp(k)
 
 
 # ---------------------------------------------------------------- 系统命令
@@ -1077,6 +1126,88 @@ def monitor_off() -> None:
         ctypes.windll.user32.SendMessageW(0xFFFF, 0x0112, 0xF170, 2)
 
 
+# ---- 主屏互换: DisplaySwitch.exe 只能弹菜单/改投影模式, 换主屏走 ChangeDisplaySettingsEx 交换坐标 ----
+DM_POSITION = 0x00000020
+CDS_UPDATEREGISTRY = 0x00000001
+CDS_NORESET = 0x10000000
+
+
+class _DISPLAY_DEVICEW(ctypes.Structure):
+    _fields_ = [("cb", ctypes.c_ulong), ("DeviceName", ctypes.c_wchar * 32),
+                ("DeviceString", ctypes.c_wchar * 128), ("StateFlags", ctypes.c_ulong),
+                ("DeviceID", ctypes.c_wchar * 128), ("DeviceKey", ctypes.c_wchar * 128)]
+
+
+class _DEVMODEW(ctypes.Structure):
+    _fields_ = [
+        ("dmDeviceName", ctypes.c_wchar * 32),
+        ("dmSpecVersion", ctypes.c_ushort),
+        ("dmDriverVersion", ctypes.c_ushort),
+        ("dmSize", ctypes.c_ushort),
+        ("dmDriverExtra", ctypes.c_ushort),
+        ("dmFields", ctypes.c_ulong),
+        ("dmPositionX", ctypes.c_long),   # 联合区: POINTL dmPosition 与 dmOrientation 等重叠, 平铺 8 字节
+        ("dmPositionY", ctypes.c_long),
+        ("dmColor", ctypes.c_short),
+        ("dmDuplex", ctypes.c_short),
+        ("dmYResolution", ctypes.c_short),
+        ("dmTTOption", ctypes.c_short),
+        ("dmCollate", ctypes.c_short),
+        ("_pad8", ctypes.c_ubyte * 8),   # 实测 Windows 在此有 8 字节保留区(bits@168/width@172/height@176), 缺位则整体错位
+        ("dmFormName", ctypes.c_wchar * 32),
+        ("dmLogPixels", ctypes.c_ushort),
+        ("dmBitsPerPel", ctypes.c_ulong),
+        ("dmPelsWidth", ctypes.c_ulong),
+        ("dmPelsHeight", ctypes.c_ulong),
+        ("dmDisplayFlags", ctypes.c_ulong),
+        ("dmDisplayFrequency", ctypes.c_ulong),
+        ("dmICMMethod", ctypes.c_ulong),
+        ("dmICMIntent", ctypes.c_ulong),
+        ("dmMediaType", ctypes.c_ulong),
+        ("dmDitherType", ctypes.c_ulong),
+        ("dmReserved1", ctypes.c_ulong),
+        ("dmReserved2", ctypes.c_ulong),
+        ("dmPanningWidth", ctypes.c_ulong),
+        ("dmPanningHeight", ctypes.c_ulong),
+    ]
+
+
+def _active_displays():
+    """枚举接在桌面上的显示器: [(设备名, 是否主屏, DEVMODE副本, 枚举序号1起)]"""
+    out, i = [], 0
+    while True:
+        d = _DISPLAY_DEVICEW()
+        d.cb = ctypes.sizeof(d)
+        if not ctypes.windll.user32.EnumDisplayDevicesW(None, i, ctypes.byref(d), 0):
+            break
+        if d.StateFlags & 1:   # DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
+            dm = _DEVMODEW()
+            dm.dmSize = ctypes.sizeof(dm)
+            if ctypes.windll.user32.EnumDisplaySettingsW(d.DeviceName, -1, ctypes.byref(dm)):
+                out.append((d.DeviceName, bool(d.StateFlags & 4), dm, i + 1))
+        i += 1
+    return out
+
+
+def _display_swap_primary() -> str:
+    """扩展拓扑下把主屏切到另一台显示器: 新主屏接管原主屏坐标(主屏必须 0,0), 原主屏挪到它的旧位置。"""
+    devs = _active_displays()
+    if len(devs) < 2:
+        return "只有一个显示器，无需切换"
+    cur = next((d for d in devs if d[1]), devs[0])
+    tgt = next(d for d in devs if d[3] != cur[3])
+    dmp, dmt = cur[2], tgt[2]
+    dmt.dmPositionX, dmt.dmPositionY = dmp.dmPositionX, dmp.dmPositionY
+    dmp.dmPositionX, dmp.dmPositionY = tgt[2].dmPositionX, tgt[2].dmPositionY
+    dmp.dmFields |= DM_POSITION
+    dmt.dmFields |= DM_POSITION
+    u = ctypes.windll.user32
+    u.ChangeDisplaySettingsExW(cur[0], ctypes.byref(dmp), None, CDS_UPDATEREGISTRY | CDS_NORESET, None)
+    u.ChangeDisplaySettingsExW(tgt[0], ctypes.byref(dmt), None, CDS_UPDATEREGISTRY | CDS_NORESET, None)
+    u.ChangeDisplaySettingsExW(None, None, None, 0, None)   # 两台一起应用, 避免中间态
+    return f"主屏已切到显示器{tgt[3]}"
+
+
 def do_cmd(cmd: str, data: dict = None) -> str:
     data = data or {}
     if cmd == "ping":
@@ -1094,13 +1225,13 @@ def do_cmd(cmd: str, data: dict = None) -> str:
         return focus_delete(str(data.get("id") or ""))
     if cmd == "shutdown":
         run(["shutdown", "/s", "/t", "5"])
-        return "5 秒后关机（可点「取消关机」）"
+        return "5秒后关机，可取消"
     if cmd == "cancel_shutdown":
         run(["shutdown", "/a"])
         return "已取消关机"
     if cmd == "restart":
         run(["shutdown", "/r", "/t", "5"])
-        return "5 秒后重启（可点「取消关机」）"
+        return "5秒后重启，可取消"
     if cmd == "sleep":
         run(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
         return "进入睡眠"
@@ -1111,27 +1242,29 @@ def do_cmd(cmd: str, data: dict = None) -> str:
         monitor_off()
         return "屏幕已关闭"
     if cmd == "display_switch":
-        run(["DisplaySwitch.exe"])
-        return "打开显示器切换菜单"
+        if DRY:
+            log("DRYRUN 交换主屏")
+            return "DRYRUN 交换主屏"
+        return _display_swap_primary()
     if cmd == "display_identify":
         if DRY:
             log("DRYRUN 打开显示设置(ms-settings:display)")
         else:
             log("打开显示设置(可点'标识'看屏幕编号)")
             os.startfile("ms-settings:display")
-        return "打开显示设置(标识屏幕)"
+        return "已打开显示设置"
     if cmd == "display_internal":
         run(["DisplaySwitch.exe", "/internal"])
-        return "切换: 仅电脑屏幕"
+        return "仅电脑屏幕"
     if cmd == "display_clone":
         run(["DisplaySwitch.exe", "/clone"])
-        return "切换: 复制屏幕"
+        return "复制屏幕"
     if cmd == "display_extend":
         run(["DisplaySwitch.exe", "/extend"])
-        return "切换: 扩展屏幕"
+        return "扩展屏幕"
     if cmd == "display_external":
         run(["DisplaySwitch.exe", "/external"])
-        return "切换: 仅第二屏幕"
+        return "仅第二屏幕"
     if cmd == "vol_up":
         press_key("volumeup")
         return "音量 +"
@@ -2408,7 +2541,7 @@ def focus_learn(name: str) -> str:
                  "y_anchor": "bottom" if anchor_bottom else "top",
                  "y_dist": (b - my) if anchor_bottom else (my - t)}
     if cap is None and point is None:
-        return "没采到输入框：请先用触控板点击目标输入框，再按一次「📍 记录位置」"
+        return "学习失败：没采到输入框"
     prof = {"label": str(name or ""), "win_class": cls, "exe": exe, "site": site, "point": point}
     if cap:
         prof.update({"control_type": cap["control_type"], "automation_id": cap["automation_id"],
@@ -2424,7 +2557,7 @@ def focus_learn(name: str) -> str:
     kind = "语义+位置" if (cap and point) else ("语义" if cap else "仅位置")
     scope = " · 限定同一页面" if (not cap and page_key) else ""
     log(f"记录输入框档案 exe={exe or '?'} 窗口={cls} 模式={kind} 绑定={name or '通用'} 站点={site or '-'}")
-    return f"已记录输入框（{kind}{scope} · {exe or cls}{(' · ' + site) if site else ''}）"
+    return "已记录位置"   # 详情(kind/exe/站点)已进服务端日志, 弹窗只报结果
 
 
 def _norm_newlines(text, caret=None):
@@ -5083,8 +5216,12 @@ def api_mouse(data: dict) -> str:
 
 
 def api_key(data: dict) -> str:
-    if "combo" in data:
-        combo(data["combo"])
+    if "hold" in data:
+        mod_hold(str(data["hold"]), True)
+    elif "release" in data:
+        mod_hold(str(data["release"]), False)
+    elif "combo" in data:
+        combo(data["combo"], data.get("n", 1))
     elif "key" in data:
         press_key(data["key"])
     return "ok"

@@ -39,6 +39,13 @@
   --backdrop:rgba(4,6,12,.42);
   --theme-solid:#181c26;
   --glass-boost:brightness(1.14);           /* 暗色玻璃提亮透出内容 => 泛光通透 */
+  --chip-grad:linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.03));   /* 二级菜单磨砂片: 白色渐变轻提亮 (暗底靠加亮, 沿用调好的透明度) */
+  --chip-edge:rgba(255,255,255,.16);   /* 磨砂片描边: 白细线 (暗底) */
+  --chip-drop:0 2px 10px rgba(0,0,0,.18);   /* 磨砂片投影 */
+  --chip-shadow:0 10px 30px rgba(0,0,0,.40);   /* 大面板投影 */
+  --toast-sat:180%;   /* toast backdrop 饱和: 暗色维持现状 */
+  --glass-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)' opacity='0.05'/%3E%3C/svg%3E");   /* 磨砂颗粒: 5% 灰度噪点 (胶片级, 近不可察但破纯色) */
+  --glass-blobs:radial-gradient(150px 110px at 8% 0%, rgba(79,140,255,.20), transparent 70%), radial-gradient(200px 150px at 96% 100%, rgba(167,139,250,.13), transparent 72%);   /* [已停用] 透光彩斑: 读成另一块背景; 想要透彩再挂回面板 background-image 第二层 */
 }
 :root[data-theme="light"] {
   --bg:#e9edf4;
@@ -62,6 +69,13 @@
   --backdrop:rgba(15,23,42,.28);
   --theme-solid:#f6f8fc;
   --glass-boost:brightness(1.04);
+  --chip-grad:linear-gradient(180deg, rgba(255,255,255,.66), rgba(246,249,252,.42));   /* 二级菜单磨砂片: 浅色=亮白卡片渐变 (暗色用轻提亮, 方向相反才可感知) */
+  --chip-edge:rgba(15,23,42,.09);   /* 磨砂片描边: 暗细线浅一档 (重了读成画框, 淡到似有若无刚好) */
+  --toast-sat:200%;   /* toast backdrop 饱和: 浅色加浓透出彩斑/底色差异 (240 边缘太艳, 200 定档) */
+  --chip-drop:0 2px 10px rgba(15,23,42,.10);   /* 磨砂片投影 */
+  --chip-shadow:0 6px 18px rgba(15,23,42,.14);   /* 大面板投影: 浅色靠阴影塑轮廓 */
+  --glass-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)' opacity='0.05'/%3E%3C/svg%3E%0A");
+  --glass-blobs:radial-gradient(150px 110px at 8% 0%, rgba(59,130,246,.16), transparent 70%), radial-gradient(200px 150px at 96% 100%, rgba(139,92,246,.10), transparent 72%);   /* [已停用] 透光彩斑: 读成另一块背景; 想要透彩再挂回面板 background-image 第二层 */
 }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html { background:var(--bg); }
@@ -99,7 +113,8 @@ header > * { position:relative; z-index:1; }
 #brand { display:flex; flex-direction:column; gap:1px; }
 #brand b { font-size:15px; font-weight:600; }
 #conn { font-size:10px; font-weight:500; padding:1px 8px; border-radius:99px;
-  background:var(--surface-2); color:var(--sub); align-self:flex-end; }
+  background:var(--surface-2); color:var(--sub); align-self:flex-end;
+  display:inline-flex; align-items:center; gap:4px; }
 #conn.ok { color:var(--ok); } #conn.bad { color:var(--danger); }
 #btnTheme { width:40px; height:40px; border-radius:14px; padding:0; flex:none;
   display:flex; align-items:center; justify-content:center; }
@@ -136,9 +151,11 @@ h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weigh
   display:flex; align-items:center; justify-content:flex-end;
   transition:width .18s ease, background .18s ease; }
 #padWheel .bump { width:18px; height:36px;
-  background:var(--surface-2); border:1px solid var(--line); border-right:none;
+  background:var(--chip-grad);   /* 磨砂凸起: 主题磨砂渐变, 浮起玻璃片造型 */
+  border:1px solid var(--chip-edge); border-right:none;
   border-radius:14px 0 0 14px;                           /* 凸起小山坡: 平边贴触控板线, 圆弧向内凸 */
-  box-shadow: inset 0 1px 0 var(--glass-rim);
+  -webkit-backdrop-filter:blur(6px) saturate(150%); backdrop-filter:blur(6px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--glass-gloss), inset 0 0 6px rgba(255,255,255,.06), var(--chip-drop);
   display:flex; align-items:center; justify-content:center;
   transition:opacity .12s ease, transform .1s ease; }
 #padWheel .chev { width:16px; height:16px; flex:none; }
@@ -148,19 +165,30 @@ h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weigh
   width:2px; height:0; border-radius:2px; background:var(--line-strong); opacity:0;
   transition:height .15s ease, opacity .15s ease; }      /* 滑动拉出的线条: 随拉距从山坡中心长出 */
 #padWheel.expand { width:var(--wheelW, 26px);
+  background-image:var(--chip-grad);   /* 磨砂列: 主题磨砂渐变, 浮起玻璃片造型 */
+  -webkit-backdrop-filter:blur(8px) saturate(150%); backdrop-filter:blur(8px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--glass-gloss), inset -2px 0 8px rgba(0,0,0,.10);
   border-left:2px solid var(--line-strong);              /* 内侧线: 加粗+加深一档, 外侧仍共用触控板边框线 */
   border-radius:10px 0 0 10px; }                         /* 内侧 r角: 线条沿弧自然收进上下边 */
 #padWheel.expand .bump, #padWheel.expand .pullline { display:none; }
-#padWheel.expand.arm { background:linear-gradient(to right, var(--acc-soft), transparent); }   /* 武装/提示: 整列淡渐变, 深端贴内侧线 */
+#padWheel.expand.arm { background-image:linear-gradient(to right, var(--acc-soft), transparent), var(--chip-grad); }   /* 武装/提示: 蓝色提示渐变叠加在主题磨砂渐变上 */
 #padWheel.expand .bar { display:none; }
 
 /* 遥控/常用键共用玻璃浮层: 同款容器、同高三行网格、44px 按钮 */
-#remote, #keypop { position:absolute; top:8px; left:8px; right:8px; background:var(--glass-bg);
-  -webkit-backdrop-filter:blur(10px) saturate(180%) var(--glass-boost); backdrop-filter:blur(10px) saturate(180%) var(--glass-boost);
-  border:1px solid var(--glass-edge); border-radius:6px; padding:12px 0; display:none; z-index:5;
-  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-gloss), inset 0 0 0 1px var(--glass-rim);
-  overflow:hidden; }
-#remote.show, #keypop.show { display:block; }
+/* 出入场动画: 顶部落定式(淡入+下移+微缩放), 收起反向淡出; visibility 延迟到淡出结束才隐藏, 纯 CSS 双向过渡 */
+#remote, #keypop { position:absolute; top:8px; left:8px; right:8px;
+  background-image:var(--glass-grain), var(--chip-grad);   /* 磨砂: 颗粒 + 主题磨砂渐变 */
+  -webkit-backdrop-filter:blur(10px) saturate(160%) var(--glass-boost); backdrop-filter:blur(10px) saturate(160%) var(--glass-boost);
+  border:1px solid var(--chip-edge); border-radius:14px; padding:12px 0; z-index:5;   /* r角与触控板(14px)匹配 */
+  box-shadow: var(--chip-shadow), inset 0 1px 0 var(--glass-gloss), inset 0 0 12px rgba(255,255,255,.05);
+  overflow:hidden;
+  opacity:0; transform:translateY(-8px) scale(.97); visibility:hidden; pointer-events:none;
+  transition:opacity .2s ease, transform .2s ease, visibility 0s linear .2s; }
+#remote.show, #keypop.show { opacity:1; transform:none; visibility:visible; pointer-events:auto;
+  transition:opacity .2s ease, transform .2s ease, visibility 0s; }
+@media (prefers-reduced-motion: reduce) {
+  #remote, #keypop { transition:none; }
+}
 #remote .grid, .keypage .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
 #remote .grid { margin:0 12px; }
 #remote .grid button, .keypage .grid button { height:44px; font-size:13px; }
@@ -179,38 +207,55 @@ h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weigh
 #remote .grid.nav-extra button.on { background:var(--acc); border-color:var(--acc); color:#fff; }
 #remote #navStatus, #remote .grid.nav-extra { display:none; }
 #btnROK { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
-/* 手型图标(拖拽): 内联 SVG 走 currentColor, 深浅主题自动适配 (Lucide hand, ISC) */
-.hand-ico { width:16px; height:16px; flex:none; }
+/* D-Pad 四向: 统一 arrowLeft 旋转四方向 (v3 的上下箭头是淡出型循环动画, 不适合点按反馈), 四键动画手感一致
+   旋转加在 .ico 容器上: lottie 会在 svg 根写内联 transform, 样式表盖不过内联 */
+#remote .grid .dir-up .ico { transform:rotate(90deg); }
+#remote .grid .dir-right .ico { transform:rotate(180deg); }
+#remote .grid .dir-down .ico { transform:rotate(-90deg); }
 
 /* 常用键页面: 左右留白放在页内，滑动时后续页面完全裁在边界外 */
 #keypages { display:flex; width:300%; transition:transform .22s ease; }
 .keypage { width:33.3333%; padding:0 12px; }
+/* 常用键分页点: 悬浮在顶部原有 12px 留白带内(绝对定位不占文档流, 面板高度/按钮位置不变);
+   非当前=4px 圆点, 当前页拉成 20px 胶囊长条(radius 2px=高一半: 窄时正圆, 宽时标准胶囊不变形), 点按直达该页 */
+#keyDots { position:absolute; top:4px; left:0; right:0; height:4px; display:flex; justify-content:center; align-items:center; gap:6px; }
+#keyDots span { width:4px; height:4px; flex:none; border-radius:2px; background:var(--line); cursor:pointer; transition:width .2s, background .2s; }
+#keyDots span.on { width:20px; background:var(--acc); }
+/* 页 3 方向键: 同遥控 D-Pad 的 arrowLeft 旋转矩阵 (lottie 在 svg 根写内联 transform, 旋转加在 .ico 容器) */
+#keypop .dir-up .ico { transform:rotate(90deg); }
+#keypop .dir-right .ico { transform:rotate(180deg); }
+#keypop .dir-down .ico { transform:rotate(-90deg); }
 
 /* 底部弹层 (真玻璃, 左右两页翻页: 同常用键的滑动切页模式) */
 #sheetWrap { position:fixed; inset:0; z-index:10; visibility:hidden; transition:visibility 0s linear .22s; }
 #sheetWrap.show { visibility:visible; transition:visibility 0s; }
 #backdrop { position:absolute; inset:0; background:var(--backdrop); opacity:0; transition:opacity .2s; }
 #sheetWrap.show #backdrop { opacity:1; }
-#sheet { position:absolute; left:0; right:0; bottom:0; background:var(--glass-bg);
-  -webkit-backdrop-filter:blur(10px) saturate(180%) var(--glass-boost); backdrop-filter:blur(10px) saturate(180%) var(--glass-boost);
-  border:1px solid var(--glass-edge); border-bottom:none; border-radius:18px 18px 0 0;
+#sheet { position:absolute; left:0; right:0; bottom:0;
+  background-image:var(--glass-grain), var(--chip-grad);   /* 磨砂: 颗粒 + 主题磨砂渐变 */
+  -webkit-backdrop-filter:blur(10px) saturate(160%) var(--glass-boost); backdrop-filter:blur(10px) saturate(160%) var(--glass-boost);
+  border:1px solid var(--chip-edge); border-bottom:none; border-radius:14px 14px 0 0;   /* r角与触控板(14px)匹配 */
   display:flex; flex-direction:column; max-height:76vh; overflow:hidden;
   padding-bottom:calc(14px + env(safe-area-inset-bottom));
-  box-shadow: 0 -12px 44px rgba(0,0,0,.35), inset 0 1px 0 var(--glass-gloss), inset 0 0 0 1px var(--glass-rim);
+  box-shadow: 0 -12px 44px rgba(0,0,0,.35), var(--chip-drop), inset 0 1px 0 var(--glass-gloss), inset 0 0 12px rgba(255,255,255,.05);
   transform:translateY(100%); transition:transform .22s ease; }
 #sheetWrap.show #sheet { transform:translateY(0); }
 #sheetHead { display:flex; align-items:center; justify-content:space-between; padding:14px 16px 4px; }
 #sheetHead b { font-size:15px; }
-#sheetDots { display:flex; gap:7px; }
-#sheetDots span { width:7px; height:7px; border-radius:50%; background:var(--line); cursor:pointer; transition:background .2s; }
-#sheetDots span.on { background:var(--acc); }
-#btnClose { width:34px; height:34px; border-radius:10px; }
+/* 分页指示: 非当前 4px 圆点/当前 20px 胶囊长条(与常用键 keyDots 同款, radius 2px=高一半不变形)
+   + 绝对居中 (原 space-between 三元素布局会随标题/按钮宽度差偏移, 不在面板视觉中心) */
+#sheetHead { position:relative; }
+#sheetDots { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:flex; gap:6px; }
+#sheetDots span { width:4px; height:4px; border-radius:2px; background:var(--line); cursor:pointer; transition:width .2s, background .2s; }
+#sheetDots span.on { width:20px; background:var(--acc); }
 #sheetPages { display:flex; width:200%; flex:1; min-height:0; transition:transform .22s ease; touch-action:pan-y; }
 .sheetPage { width:50%; min-width:0; overflow-y:auto; }
 #sheet .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:8px 14px 0; }
 #sheet .grid button { height:46px; font-size:13px; }
-/* 输入框聚焦: 按应用档案列表 (exe+页面标题 一条记录) */
-#focusList { margin:8px 14px 2px; }
+/* 输入框聚焦: 按应用档案列表 (exe+页面标题 一条记录) — 外框收纳, 高度定死框内滚动, 外圈深描边区分背景 */
+#focusList { margin:8px 14px 2px; padding:6px 8px 2px; height:200px; border:1px solid var(--line);
+  border-radius:12px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+  box-shadow:0 0 0 1.5px var(--sub); }
 .focus-row { display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid var(--line);
   border-radius:10px; margin-bottom:6px; background:var(--surface-2); }
 .focus-row .nm { flex:1; min-width:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -221,6 +266,12 @@ h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weigh
 .ico svg { display:block; width:100%; height:100%; }
 .ico-sm .ico { width:16.5px; height:16.5px; }  /* skipBack 画布24(其余32), 补偿到与下一首视觉同大 */
 .has-ico .emo { display:none; }
+/* 状态小图标 (conn/toast): lottie 描边随主题与状态色; 挂载成功才加 .live, 失败退回纯文字 */
+.conn-ico, .toast-ico { display:none; width:13px; height:13px; flex:none; }
+.toast-ico { width:14px; height:14px; }
+.conn-ico.live, .toast-ico.live { display:inline-block; }
+.conn-ico svg, .toast-ico svg { display:block; width:100%; height:100%; }
+.focus-row button .ico { width:16px; height:16px; }   /* 删除小按钮里的 trash 收窄 */
 #btnrow button, #sheet .grid button { display:flex; align-items:center; justify-content:center; gap:6px; }
 
 button { background:var(--surface-2); color:var(--txt); border:1px solid var(--line); border-radius:10px;
@@ -230,11 +281,14 @@ button:active { transform:scale(.94); background:var(--surface-active); }
 button.on { background:var(--acc); border-color:var(--acc); }
 button.danger { color:var(--danger); border-color:var(--danger-line); }
 button.danger:active { background:var(--danger-active); }
-#toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%);
-  background:var(--glass-bg); color:var(--txt); padding:8px 18px; border-radius:99px; font-size:13px;
+#toast { position:fixed; left:50%; top:calc(env(safe-area-inset-top) + 16px); transform:translateX(-50%);
+  max-width:min(64vw, 300px);   /* 放在「远程控制」header 栏中间(垂直居中), 长文案限宽防压两侧品牌/主题键 */
+  display:flex; align-items:center; gap:6px; justify-content:center;
+  background:rgba(255,255,255,.20); color:var(--txt); padding:5px 12px; border-radius:99px; font-size:12px;
   overflow:hidden;
-  -webkit-backdrop-filter:blur(8px) saturate(160%) var(--glass-boost); backdrop-filter:blur(8px) saturate(160%) var(--glass-boost);
-  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-gloss), inset 0 0 0 1px var(--glass-rim);
+  -webkit-backdrop-filter:blur(10px) saturate(var(--toast-sat)); backdrop-filter:blur(10px) saturate(var(--toast-sat));
+  border:1px solid var(--chip-edge);   /* 暗=白.16 不变; 浅=暗细线.09 (原 --glass-edge 白.6 是白圈来源) */
+  box-shadow: 0 4px 14px rgba(0,0,0,.22), inset 0 1px 0 var(--glass-gloss);
   opacity:0; transition:opacity .2s; pointer-events:none; z-index:99; }
 #toast.show { opacity:1; }
 #textInput::placeholder { color:var(--hint); }
@@ -253,7 +307,7 @@ button.danger:active { background:var(--danger-active); }
 <header class="glass-shine">
   <div id="brand">
     <b>KZQ 远程控制</b>
-    <span id="conn">连接中…</span><span id="verTag"></span>
+    <span id="conn"><i class="conn-ico" id="connIco"></i><span id="connT">连接中…</span></span><span id="verTag"></span>
   </div>
   <button id="btnTheme" data-anim-dark="moon" data-anim-light="sun" data-mode="toggle" data-on="last" aria-label="切换深浅模式"></button>
 </header>
@@ -280,14 +334,14 @@ button.danger:active { background:var(--danger-active); }
         <span id="navMode" class="nav-chip nav-dim">智能</span>
       </div>
       <div class="grid">
-        <button id="btnRBack" aria-label="返回">↩ 返回</button>
-        <button data-rdir="up" aria-label="上">↑</button>
-        <button id="btnDrag" aria-label="拖拽模式"><svg class="hand-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg><span class="emo">拖拽</span></button>
-        <button data-rdir="left" aria-label="左">←</button>
+        <button id="btnRBack" data-anim="cornerUpLeft" aria-label="返回"><span class="emo">↩</span> 返回</button>
+        <button data-rdir="up" data-anim="arrowLeft" class="dir-up" aria-label="上"><span class="emo">↑</span></button>
+        <button id="btnDrag" data-anim="mousePointer" aria-label="拖拽模式">拖拽</button>
+        <button data-rdir="left" data-anim="arrowLeft" aria-label="左"><span class="emo">←</span></button>
         <button id="btnROK" aria-label="确认">OK</button>
-        <button data-rdir="right" aria-label="右">→</button>
-        <button data-key="backspace" aria-label="退格">⌫ 退格</button>
-        <button data-rdir="down" aria-label="下">↓</button>
+        <button data-rdir="right" data-anim="arrowLeft" class="dir-right" aria-label="右"><span class="emo">→</span></button>
+        <button id="btnArrow" aria-label="切换键盘方向键"><span class="emo">⌨</span> 方向</button>
+        <button data-rdir="down" data-anim="arrowLeft" class="dir-down" aria-label="下"><span class="emo">↓</span></button>
         <button data-key="tab" aria-label="Tab 焦点切换">Tab ⇥</button>
       </div>
       <div class="grid nav-extra">
@@ -298,44 +352,46 @@ button.danger:active { background:var(--danger-active); }
       </div>
     </div>
     <div id="keypop" class="glass-shine">
+      <div id="keyDots"><span class="on"></span><span></span><span></span></div>
       <div id="keypages">
         <div class="keypage">
           <div class="grid">
-            <button data-combo="ctrl,a">Ctrl+A 全选</button>
-            <button data-combo="ctrl,c">Ctrl+C 复制</button>
-            <button data-combo="ctrl,v">Ctrl+V 粘贴</button>
-            <button data-combo="ctrl,x">Ctrl+X 剪切</button>
-            <button data-combo="ctrl,z">Ctrl+Z 撤销</button>
-            <button data-combo="ctrl,f">Ctrl+F 查找</button>
-            <button data-key="enter">Enter</button>
-            <button data-key="backspace">⌫ 退格</button>
-            <button data-key="esc">Esc</button>
+            <button data-combo="ctrl,a" data-anim="checkBox" aria-label="Ctrl+A 全选">全选</button>
+            <button data-combo="ctrl,c" data-anim="copy" aria-label="Ctrl+C 复制">复制</button>
+            <button data-combo="ctrl,v" data-anim="clipboard" aria-label="Ctrl+V 粘贴">粘贴</button>
+            <button data-combo="ctrl,x" data-anim="scissors" aria-label="Ctrl+X 剪切">剪切</button>
+            <button data-combo="ctrl,z" data-anim="rotateCcw" aria-label="Ctrl+Z 撤销">撤销</button>
+            <button data-combo="ctrl,f" data-anim="zoomIn" aria-label="Ctrl+F 查找">查找</button>
+            <button data-combo="ctrl,enter" aria-label="Ctrl+Enter">Ctrl+Enter</button>
+            <button data-combo="ctrl,s" data-anim="save" aria-label="Ctrl+S 保存">保存</button>
+            <button data-key="esc" aria-label="Esc">Esc</button>
           </div>
         </div>
         <div class="keypage">
           <div class="grid">
-            <button data-combo="ctrl,s">Ctrl+S 保存</button>
-            <button data-key="f5">F5 刷新</button>
-            <button data-combo="ctrl,l">Ctrl+L 搜索栏</button>
-            <button data-combo="win,e">Win+E 资源管理器</button>
-            <button data-combo="ctrl,t">Ctrl+T 新标签</button>
-            <button data-combo="ctrl,w">Ctrl+W 关标签</button>
-            <button data-key="tab">Tab</button>
-            <button data-combo="win,d">Win+D 桌面</button>
-            <button data-combo="alt,tab">Alt+Tab</button>
+            <!-- Win+Shift+S: 调系统截图工具条(页 1 保存入口, 此处截图避免 Ctrl+S 重复) -->
+            <button data-combo="win,shift,s" data-anim="crop" aria-label="Win+Shift+S 截图">截图</button>
+            <button data-key="f5" data-anim="refreshCcw" aria-label="F5 刷新">刷新</button>
+            <button data-combo="ctrl,l" data-anim="searchToX" aria-label="Ctrl+L 搜索栏">搜索栏</button>
+            <button data-combo="win,e" data-anim="folder" aria-label="Win+E 资源管理器">资源管理器</button>
+            <button data-combo="ctrl,t" data-anim="plusCircle" aria-label="Ctrl+T 新标签">新标签</button>
+            <button data-combo="ctrl,w" data-anim="xSquare" aria-label="Ctrl+W 关标签">关标签</button>
+            <button data-key="tab" aria-label="Tab 焦点切换">Tab</button>
+            <button data-combo="win,d" aria-label="Win+D 桌面">Win+D 桌面</button>
+            <button id="btnAltTab" data-combo="alt,tab" aria-label="Alt+Tab 连跳模式">Alt+Tab</button>
           </div>
         </div>
         <div class="keypage">
           <div class="grid">
             <!-- 第三页按使用习惯排布: 方向键反 T(↑上/←↓→行)对应键盘肌肉记忆, Home/End 分列左右(行首/行尾),
                  使用频率最低的 Del/PgUp/PgDn 沉底; ←/→ 长按加速连发 -->
-            <button data-key="home">Home</button>
-            <button data-key="up">↑</button>
-            <button data-key="end">End</button>
-            <button data-key="left">←</button>
-            <button data-key="down">↓</button>
-            <button data-key="right">→</button>
-            <button data-key="delete">Del</button>
+            <button data-key="home" data-anim="home" aria-label="Home 行首">Home</button>
+            <button data-key="up" data-anim="arrowLeft" class="dir-up" aria-label="上"><span class="emo">↑</span></button>
+            <button data-key="end" data-anim="cornerUpRight" aria-label="End 行尾">End</button>
+            <button data-key="left" data-anim="arrowLeft" aria-label="左"><span class="emo">←</span></button>
+            <button data-key="down" data-anim="arrowLeft" class="dir-down" aria-label="下"><span class="emo">↓</span></button>
+            <button data-key="right" data-anim="arrowLeft" class="dir-right" aria-label="右"><span class="emo">→</span></button>
+            <button data-key="delete"><span class="emo">Del</span></button>
             <button data-key="pageup">PgUp</button>
             <button data-key="pagedown">PgDn</button>
           </div>
@@ -348,7 +404,7 @@ button.danger:active { background:var(--danger-active); }
 <div id="sheetWrap">
   <div id="backdrop"></div>
   <div id="sheet">
-    <div id="sheetHead"><b>更多功能</b><div id="sheetDots"><span class="on"></span><span></span></div><button id="btnClose">✕</button></div>
+    <div id="sheetHead"><b>更多功能</b><div id="sheetDots"><span class="on"></span><span></span></div></div>
     <div id="sheetPages">
     <div class="sheetPage">
     <div id="customSec" style="display:none">
@@ -371,7 +427,7 @@ button.danger:active { background:var(--danger-active); }
     <div class="grid">
       <button data-cmd="display_internal" data-anim="monitor"><span class="emo">🖥</span> 显示器一</button>
       <button data-cmd="display_external" data-anim="monitor"><span class="emo">🖥</span> 显示器二</button>
-      <button data-cmd="display_switch" data-anim="refreshCcw"><span class="emo">🔁</span> 切换</button>
+      <button data-cmd="display_switch" data-anim="refreshCcw" aria-label="显示器1/2 主屏互换"><span class="emo">🔁</span> 主屏互换</button>
       <button data-cmd="display_clone" data-anim="columns"><span class="emo">⧉</span> 复制</button>
       <button data-cmd="display_extend" data-anim="maximize2"><span class="emo">⇄</span> 扩展</button>
       <button data-cmd="display_identify" data-anim="crosshair"><span class="emo">🔢</span> 标识</button>
@@ -389,21 +445,21 @@ button.danger:active { background:var(--danger-active); }
     </div>
     </div>
     <div class="sheetPage">
-    <h4>输入框聚焦</h4>
-    <div class="grid">
-      <button id="btnLearn" aria-label="记录输入框位置"><span class="emo">📍 记录位置</span></button>
-    </div>
-    <div id="focusList"></div>
     <h4>键盘联动</h4>
     <div class="grid">
       <button id="btnKbLink" aria-label="触控板点按联动手机键盘"><span class="emo">⌨ 点按联动</span></button>
     </div>
     <div class="focus-empty" style="margin:0 14px 6px">开启后触控板「点按」时电脑识别落点：是输入框则手机自动弹键盘，非输入框不弹。</div>
+    <h4>输入框聚焦</h4>
+    <div class="grid">
+      <button id="btnLearn" data-anim="mapPin" aria-label="记录输入框位置"><span class="emo">📍</span> 记录位置</button>
+    </div>
+    <div id="focusList"></div>
     </div>
     </div>
   </div>
 </div>
-<div id="toast" class="glass-shine"></div>
+<div id="toast"><i class="toast-ico" id="toastIco"></i><span id="toastT"></span></div>   <!-- 不挂 glass-shine: 流光环在小弹窗上是白圈噪声 -->
 <!-- Liquid Glass 折射+色差滤镜 (仅 Chromium 渲染; 贴图由 JS 按元素尺寸生成)
      色差做法参考 Leonxlnx/liquid-glass: 三通道位移量递减(R>G>B) -> 单通道提取 -> screen 合成 -> 轻微软化;
      贴图中心平坦(SDF 平方衰减), 中心三通道位移均≈0, 无需边缘 mask 保中心 -->
@@ -424,8 +480,14 @@ button.danger:active { background:var(--danger-active); }
 
 <script>
 const $ = s => document.querySelector(s);
-const conn = $('#conn');
-const setConn = (t, bad) => { conn.textContent = t; conn.className = bad ? 'bad' : 'ok'; };
+const conn = $('#conn'), connT = $('#connT'), connIco = $('#connIco');
+let connState = 'connecting';   // connecting | ok | bad: conn 小图标三态 (加载/成功/失败)
+const setConn = (t, bad) => {
+  connT.textContent = t;
+  conn.className = bad ? 'bad' : 'ok';
+  const s = bad ? 'bad' : 'ok';
+  if (s !== connState) { connState = s; mountConnState(); }   // 状态翻转才重播图标, 轮询重复上报不闪
+};
 
 // ---- token ----
 const token = new URLSearchParams(location.search).get('t') || localStorage.getItem('kzq_token') || '';
@@ -444,9 +506,11 @@ async function api(path, data) {
 }
 
 let toastTimer;
-function toast(t) {
+function toast(t, type) {
   const el = $('#toast');
-  el.textContent = t; el.classList.add('show');
+  $('#toastT').textContent = t; el.classList.add('show');
+  type = type || (/失败|错误|无效|未连|异常/.test(t) ? 'error' : /重试|重置|无需|关机/.test(t) ? 'warn' : 'checkmark');   // 自动分级: 错误=红叉 警告=琥珀 其余=绿勾
+  mountToastIco(type);   // checkmark=绿勾 error=红叉 warn=琥珀警示 info=蓝圈提示
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
 }
@@ -503,7 +567,7 @@ function padUp(e) {
             kbSuppress = true;
             textEl.focus();    // 点击落在输入框上: 手机键盘弹出(不走档案/位置回放)
             kbSuppress = false;
-            toast('键盘已弹出：' + j.msg.slice(7));
+            toast('已聚焦：' + j.msg.slice(6, 14));   // "input:" 前缀 6 字, 标签截 8 字防长名(原 slice(7) 会吃掉标签首字)
             // 读回整框: 点击落点的输入框全文进镜像, 光标留在用户点击处(TextPattern 读得到就不动它)
             flushIns();
             const snap = opCount, gen = caretGen, selectionSnap = selGen;
@@ -554,7 +618,7 @@ async function mountWheelChev() {
     const r = await fetch('anims/chevronLeft.json');
     if (!r.ok) throw 0;
     const data = await r.json();
-    recolorLottie(data);
+    recolorLottie(data, [0.54, 0.58, 0.66, 1]);   // 固定中间色(#8a94a8): 暗色凸起/浅色白卡上都可见; 按挂载时主题染色会在切主题后失配隐形
     wheelChev = lottie.loadAnimation({ container: wheelChevBox, renderer: 'svg', loop: false, autoplay: false, animationData: data });
     wheelChev.goToAndStop(0, true);
   } catch (e) {
@@ -580,7 +644,7 @@ function wheelReset() {
 function wheelNudge() {                                      // 展开态轻拍: 整列淡渐变提示 + 教育文案, 不收起
   padWheel.classList.add('arm');
   wheelBuzz(8);
-  toast('长按滚轮后向外滑收起');
+  toast('长按滚轮向外滑收起', 'info');
   setTimeout(() => { if (!wheelArm) padWheel.classList.remove('arm'); }, 180);
 }
 padWheel.addEventListener('pointerdown', e => {
@@ -648,6 +712,7 @@ function closeRemote(silent) {
   remoteMode = false;
   btnRemote.classList.remove('on');
   playToggle(btnRemote, false);
+  setArrowKeys(false, true);          // 面板收起: 方向键复位回焦点导航
   remotePanel.classList.remove('show');
   if (!silent) api('/api/cmd', { cmd: 'remote_off' }).catch(() => { });
 }
@@ -665,7 +730,7 @@ btnRemote.onclick = async () => {
       const j = await api('/api/cmd', { cmd: 'remote_off' });
       if (j.ok) { toast(j.msg || '遥控模式关'); ok = true; }
     } catch (e) { }
-    if (!ok) toast('遥控模式关闭失败，请重试');
+    if (!ok) toast('关闭失败，请重试');
   }
 };
 // 阻断指针事件冒泡: 点遥控面板不能被当成触控板手势
@@ -702,6 +767,17 @@ $('#btnZonePrev').onclick = () => remoteCall({ dir: 'zone_prev' });
 $('#btnZoneNext').onclick = () => remoteCall({ dir: 'zone_next' });
 $('#btnFocusBack').onclick = () => remoteCall({ dir: 'focus_back' });
 btnMode.onclick = () => remoteCall({ dir: 'mode' });
+// 方向键切换(原⌫退格位): 默认 D-Pad=焦点空间导航; 点「⌨ 方向」后 D-Pad 直发键盘
+// ↑↓←→ 物理键(常用键第三页同款 /api/stream 通路, 零 UIA 开销); 收面板自动复位
+let arrowKeys = false;
+const btnArrow = $('#btnArrow');
+function setArrowKeys(on, silent) {
+  arrowKeys = on;
+  btnArrow.classList.toggle('on', on);
+  navNameEl.textContent = on ? '键盘方向键' : '未就绪';
+  if (!silent) toast(on ? '方向：键盘方向键' : '方向：焦点导航', 'info');
+}
+btnArrow.onclick = () => setArrowKeys(!arrowKeys, false);
 // 点面板外关闭(同常用键), 同步关掉电脑端追踪; 触控板上的点击是「操作电脑」,
 // 拖拽进行中的点击也是——都不退出遥控
 document.addEventListener('click', e => {
@@ -715,7 +791,15 @@ document.addEventListener('click', e => {
 document.querySelectorAll('#remote [data-rdir]').forEach(b => {
   const dir = b.dataset.rdir;
   let timer = null;
-  const send = (force) => remoteCall(force ? { dir, force: 1 } : { dir });
+  const send = (force) => {
+    if (arrowKeys) {   // 键盘模式: 物理方向键; 上下=盲键作废镜像, 左右=相对移动(与常用键 handler 一致)
+      if (dir === 'left' || dir === 'right') { if (lastSynced) caretAtEnd = false; }
+      else resetMirror();
+      doSend({ key: dir, n: force ? 2 : 1 });
+      return;
+    }
+    remoteCall(force ? { dir, force: 1 } : { dir });
+  };
   b.addEventListener('pointerdown', () => {
     send(false);
     clearTimeout(timer);
@@ -765,7 +849,7 @@ btnDrag.onclick = () => {
   btnDrag.classList.toggle('on', dragMode);
   playToggle(btnDrag, dragMode);
   if (dragMode) textEl.blur();   // 拖拽要用触控板, 收起手机键盘
-  toast(dragMode ? '拖拽模式开：触控板按下即拖动' : '拖拽模式关');
+  toast(dragMode ? '拖拽开：按下即拖' : '拖拽关', 'info');
 };
 
 // ---- 📍 记录输入框位置 (两段式) + 按应用档案列表 ----
@@ -776,14 +860,14 @@ function armLearn() {
   if (learnArm) return;
   learnArm = true;
   btnLearn.classList.add('on');
-  toast('学习开：用触控板点击目标应用的输入框，再按一次「📍 记录位置」确认');
+  toast('开始记录', 'info');
 }
 btnLearn.onclick = async () => {
   if (!learnArm) { armLearn(); return; }
   learnArm = false;
   btnLearn.classList.remove('on');
   const j = await api('/api/cmd', { cmd: 'focus_learn', name: lastCustom });
-  toast(j.ok ? (j.msg || '已记录输入框') : ('记录失败: ' + (j.error || '未知')));
+  toast(j.ok ? (j.msg || '已记录位置') : ('记录失败: ' + (j.error || '未知')));
   renderFocusList();
 };
 const escapeHtml = s => String(s).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
@@ -798,10 +882,12 @@ async function renderFocusList() {
       const nm = escapeHtml(it.site || it.exe || it.win_class || '未命名');
       const src = escapeHtml((it.exe || it.win_class || '未知应用') + ' · ' + it.kind);
       return `<div class="focus-row"><span class="nm">${nm}<small>${src}</small></span>` +
-        `<button data-fre="${it.id}">重录</button><button data-fdel="${it.id}">删</button></div>`;
+        `<button data-fre="${it.id}">重录</button><button data-fdel="${it.id}" data-anim="trash"><span class="emo">删</span></button></div>`;
     }).join('') : '<div class="focus-empty">还没有记录：先点击目标应用的输入框，再按上面「📍 记录位置」</div>';
-    el.querySelectorAll('[data-fdel]').forEach(b =>
-      b.onclick = async () => { await api('/api/cmd', { cmd: 'focus_delete', id: b.dataset.fdel }); renderFocusList(); });
+    el.querySelectorAll('[data-fdel]').forEach(b => {
+      b.onclick = async () => { await api('/api/cmd', { cmd: 'focus_delete', id: b.dataset.fdel }); renderFocusList(); };
+      mountIcon(b, animName(b)).then(ok => ok && b.classList.add('has-ico'));   // 删除钮: trash 盖子弹开动画
+    });
     el.querySelectorAll('[data-fre]').forEach(b => b.onclick = () => armLearn());
   } catch (e) { /* 服务不可达时静默 */ }
 }
@@ -819,7 +905,6 @@ $('#btnMore').onclick = () => {
   setInputLock(true);      // 菜单打开期间禁止输入
   renderFocusList();       // 刷新按应用档案列表
 };
-$('#btnClose').onclick = () => { sheetWrap.classList.remove('show'); setInputLock(false); };
 $('#backdrop').onclick = () => { sheetWrap.classList.remove('show'); setInputLock(false); };
 function setInputLock(lock) {
   textEl.readOnly = lock;
@@ -863,37 +948,65 @@ document.addEventListener('click', e => {
   keypop.classList.remove('show');
 });
 
-// 常用键翻页: 左右滑动切换 (两页三行), 滑动时拦截误触的按钮点击
+// 常用键翻页: 左右滑动切换或点顶部分页点直达; 滑动误触多层防护——
+// ① 触摸起手位移>14px 标记滑动 ② 滑动中释放吞掉按钮 pointerup(护住 Alt+Tab 等 pointer 类动作)
+// ③ click 拦截窗口 150ms(手势收尾起算) 覆盖迟到 click; 触摸 end 位移>40 即翻页(不再依赖 move 事件来过)
+// ④ 动作级保险: 所有按钮入口 kpLocked() 复核锁状态, 事件层漏了也发不出请求
 const keypages = $('#keypages');
 let kpPage = 0, kpTouchX = null, kpMoved = false;
+let kpPx = null, kpPy = null, kpSwipe = false, kpLockUntil = 0;   // pointer 层滑动跟踪(仅 touch, 鼠标绕过)
+function kpLock(holdMs) { kpLockUntil = Date.now() + (holdMs || 150); }   // 手势收尾宽限期: 迟到 click 都在 touchend 后 ~10ms 内, 150ms 足够
+function kpLocked() { return kpMoved || kpSwipe || Date.now() < kpLockUntil; }
 function setKeyPage(p) {
   kpPage = Math.min(2, Math.max(0, p));
   keypages.style.transform = `translateX(-${kpPage * 33.3333}%)`;
+  document.querySelectorAll('#keyDots span').forEach((d, i) => d.classList.toggle('on', i === kpPage));
 }
+document.querySelectorAll('#keyDots span').forEach((d, i) => {
+  d.addEventListener('pointerdown', e => e.preventDefault());   // 翻页不抢输入框焦点, 手机键盘保持弹出
+  d.onclick = () => { if (!kpLocked()) setKeyPage(i); };
+});
 keypop.addEventListener('touchstart', e => {
   kpTouchX = e.touches[0].clientX;
   kpMoved = false;
 }, { passive: true });
 keypop.addEventListener('touchmove', e => {
-  if (kpTouchX !== null && Math.abs(e.touches[0].clientX - kpTouchX) > 12) kpMoved = true;
+  if (kpTouchX !== null && Math.abs(e.touches[0].clientX - kpTouchX) > 14) kpMoved = true;
 }, { passive: true });
 keypop.addEventListener('touchend', e => {
   if (kpTouchX === null) return;
   const dx = e.changedTouches[0].clientX - kpTouchX;
-  if (kpMoved && Math.abs(dx) > 40) setKeyPage(kpPage + (dx < 0 ? 1 : -1));
+  if (Math.abs(dx) > 40) { setKeyPage(kpPage + (dx < 0 ? 1 : -1)); kpMoved = true; }
   kpTouchX = null;
-  setTimeout(() => { kpMoved = false; }, 60);
+  kpLock();                                       // 手势收尾宽限
+  setTimeout(() => { kpMoved = false; }, 150);
 }, { passive: true });
 keypop.addEventListener('click', e => {
-  if (kpMoved) { e.stopPropagation(); e.preventDefault(); kpMoved = false; }
+  if (kpLocked()) { e.stopPropagation(); e.preventDefault(); kpMoved = false; }
 }, true);
+// pointer 层滑动跟踪(仅触摸): 滑动中释放吞掉按钮 pointerup, 护住 Alt+Tab 等 pointer 类动作不被误触
+keypop.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return;
+  kpPx = e.clientX; kpPy = e.clientY; kpSwipe = false;
+}, true);
+keypop.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'touch' || kpPx === null) return;
+  if (Math.hypot(e.clientX - kpPx, e.clientY - kpPy) > 14) kpSwipe = true;
+}, true);
+['pointerup', 'pointercancel'].forEach(ev =>
+  keypop.addEventListener(ev, e => {
+    if (e.pointerType !== 'touch') return;
+    const swipe = kpSwipe;
+    kpPx = null; kpSwipe = false;
+    if (swipe) { kpLock(); if (ev === 'pointerup') { e.preventDefault(); e.stopPropagation(); } }
+  }, true));
 // 面板已移入触控板内部: 阻断指针事件冒泡, 避免点按钮被当成触控板手势
 ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(ev =>
   keypop.addEventListener(ev, e => e.stopPropagation()));
 // 打字时点按钮不抢焦点: 按下瞬间阻止默认聚焦, 手机键盘保持弹出
-// (遥控开关/拖拽开关除外: 点完该收键盘用触控板)
+// (遥控/拖拽/方向切换开关除外: 点完该收键盘用触控板)
 document.querySelectorAll('#keys button, #keypop button, #remote button').forEach(b => {
-  if (b.id === 'btnRemote' || b.id === 'btnDrag') return;
+  if (b.id === 'btnRemote' || b.id === 'btnDrag' || b.id === 'btnArrow') return;
   b.addEventListener('pointerdown', e => e.preventDefault());
 });
 // 调试预览: ?demo=keys|sheet 自动展开对应面板, ?demo=probe 探测视口
@@ -1080,7 +1193,7 @@ function syncCheckTick() {
       readFails = 0;
       const before = textEl.value;
       applyReadback(j, true);                // 周期对账只更新文本/镜像, 手机光标由用户点击主导
-      if (textEl.value !== before) toast('检测到电脑端改动，已自动同步');
+      if (textEl.value !== before) toast('电脑端改动已同步');
       scheduleSyncCheck(wasBlind ? 10000 : 2500);
     })
     .catch(() => { scheduleSyncCheck(wasBlind ? 10000 : 2500); });
@@ -1113,7 +1226,18 @@ function applyReadback(j, preserveCaret = false) {
   if (!j || !j.ok) return false;
   // 服务端把 dict 结果摊平到顶层({ok, msg:"已聚焦…", text, caret}); 兼容嵌套与摊平两种形状
   const r = (j.msg && typeof j.msg === 'object') ? j.msg : { msg: j.msg || '', text: j.text, caret: j.caret };
-  if (r.msg) toast(r.msg);
+  if (r.msg) {
+    const m = String(r.msg);
+    const hit = m.match(/已聚焦:\s*(.+)/);
+    const type = hit ? 'success' : (m.includes('未定位') || m.includes('暂不可用') ? 'warn' : 'info');
+    const text = hit ? `已聚焦：${hit[1].trim().slice(0, 8)}` :   // 元素名截 8 字防长名撑爆弹窗
+      m.includes('记忆位置') ? '已按记忆位置聚焦' :
+      m.includes('未定位') ? '未定位，已点鼠标处' :
+      m.includes('暂不可用') ? '定位暂不可用' :
+      m.includes('另一个页面') || m.includes('另一页面') ? '档案属其他页面，未采用' :
+      m.slice(0, 14);
+    toast(text, type);
+  }
   if (typeof r.text !== 'string') return false;
   const oldCaret = textEl.selectionStart || 0;
   if (r.text !== textEl.value) {
@@ -1215,7 +1339,7 @@ applyKbLink();
 btnKbLink.onclick = () => {
   kbLink = !kbLink;
   applyKbLink();
-  toast(kbLink ? '键盘联动开：触控板点输入框时手机弹键盘' : '键盘联动关');
+  toast(kbLink ? '联动开：点框弹键盘' : '联动关', 'info');
 };
 // 键盘直删与边界逃逸(预填失败/镜像为岛时, 电脑端还有镜像外的前缀/后缀内容):
 // - 空框退格 / 框首退格: 相对退格删电脑光标前的字(岛外前缀对镜像不可见)
@@ -1325,12 +1449,13 @@ function resetMirror() {
 }
 document.querySelectorAll('[data-key]').forEach(b =>
   b.onclick = () => {
+    if (kpLocked()) return;   // 滑动/宽限期内的触摸: 动作级保险, 不发键
     const key = b.dataset.key;
     if (key === 'backspace') {
       if (lastSynced && !caretAtEnd) {          // 电脑光标不在镜像末尾: 删哪儿未知, 盲删+重置
         doSend({ key: 'backspace' });
         resetMirror();
-        toast('电脑光标不在框尾：已重置手机框');
+        toast('光标不在框尾，已重置', 'warn');
       } else if (textEl.value) {                // 光标在镜像末尾: 框与镜像精确回退一簇(emoji 整体删)
         const gl = gLastLen(textEl.value);
         textEl.value = textEl.value.slice(0, textEl.value.length - gl);
@@ -1368,11 +1493,73 @@ document.querySelectorAll('[data-key="left"],[data-key="right"]').forEach(b => {
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, stop));
   b.addEventListener('contextmenu', e => e.preventDefault());   // 长按不弹系统菜单
 });
-document.querySelectorAll('[data-combo]').forEach(b =>
+document.querySelectorAll('[data-combo]').forEach(b => {
+  if (b.id === 'btnAltTab') return;   // Alt+Tab 有专属长按连跳逻辑, 单独绑定
   b.onclick = () => {
+    if (kpLocked()) return;   // 滑动/宽限期内的触摸: 动作级保险
     resetMirror();
     chainFetch('/api/key', { combo: b.dataset.combo.split(',') });
-  });
+  };
+});
+// Alt+Tab 键(常用键第2页)——连跳模式: 长按 0.6s 开/关(电脑端 Alt 挂住/抬起),
+// 模式中点按=Tab 单击(切换器在电脑屏幕上逐格可视, 点准再关); 非模式短按=切上一窗。
+// 点其他任何键/按钮/触控板自动退出(capture 先发 release 再执行该操作, chainFetch 串行保序);
+// 手机切后台 pagehide keepalive 发 release + 服务端 10s watchdog, 三层防 Alt 卡键
+const btnAltTab = $('#btnAltTab');
+let atTimer = null, atHeld = false;
+function atExit() {
+  if (!atHeld) return;
+  atHeld = false;
+  btnAltTab.classList.remove('on');
+  chainFetch('/api/key', { release: 'alt' });
+  toast('已切换');
+}
+btnAltTab.addEventListener('pointerdown', () => {
+  clearTimeout(atTimer);
+  atTimer = setTimeout(() => {                       // 长按 0.6s: 开/关连跳模式
+    atTimer = null;
+    atHeld = !atHeld;
+    btnAltTab.classList.toggle('on', atHeld);
+    chainFetch('/api/key', atHeld ? { hold: 'alt' } : { release: 'alt' });
+    toast(atHeld ? '连跳开：点击Tab' : '已切换', atHeld ? 'info' : 'success');
+  }, 600);
+});
+['pointerup', 'pointercancel'].forEach(ev =>
+  btnAltTab.addEventListener(ev, () => {
+    if (kpLocked() && !atHeld) { clearTimeout(atTimer); atTimer = null; return; }   // 滑动/宽限期: 动作级保险, 不发 Tab/切窗
+    if (!atTimer) return;                            // 长按分支已在按住中处理, 抬起无事
+    clearTimeout(atTimer);
+    atTimer = null;
+    if (ev === 'pointercancel') return;
+    if (atHeld) {
+      chainFetch('/api/key', { key: 'tab' });        // 模式中点按 = Tab
+    } else {
+      resetMirror();
+      chainFetch('/api/key', { combo: ['alt', 'tab'] });   // 非模式短按 = 切上一窗
+    }
+  }));
+['pointerleave'].forEach(ev =>
+  btnAltTab.addEventListener(ev, () => { clearTimeout(atTimer); atTimer = null; }));   // 滑出=取消这次点按
+btnAltTab.addEventListener('pointermove', () => {
+  if (kpSwipe && atTimer !== null) { clearTimeout(atTimer); atTimer = null; }   // 手势已变成滑动: 撤销长按/点按待决, 防滑动误触
+});
+btnAltTab.onclick = () => { };   // 动作全在 pointer 事件里, 吃掉 click 防穿透
+// 连跳模式中点到其他任何键/按钮/触控板: 自动退出(capture 先于目标元素事件, release 先入队)
+document.addEventListener('pointerdown', e => {
+  if (!atHeld) return;
+  if (e.target.closest('#btnAltTab')) return;
+  atExit();
+}, true);
+// 手机切后台/刷新: keepalive 发 release, 不等 watchdog
+addEventListener('pagehide', () => {
+  if (!atHeld) return;
+  atHeld = false;
+  btnAltTab.classList.remove('on');
+  fetch('/api/key?t=' + encodeURIComponent(token), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ release: 'alt' }), keepalive: true
+  }).catch(() => { });
+});
 document.querySelectorAll('[data-cmd]').forEach(b =>
   b.onclick = async () => {
     if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
@@ -1452,11 +1639,11 @@ btnTheme.onclick = () => {
 const iconCache = {};        // key = 主题:动画名 (描边色随主题不同)
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 const iconColor = () => theme === 'light' ? [0.18, 0.21, 0.27, 1] : [0.91, 0.93, 0.96, 1];
-function recolorLottie(node) {
-  if (Array.isArray(node)) { node.forEach(recolorLottie); return; }
+function recolorLottie(node, color) {
+  if (Array.isArray(node)) { node.forEach(n => recolorLottie(n, color)); return; }
   if (node && typeof node === 'object') {
-    if ((node.ty === 'st' || node.ty === 'fl') && node.c && Array.isArray(node.c.k)) node.c.k = iconColor();
-    Object.values(node).forEach(recolorLottie);
+    if ((node.ty === 'st' || node.ty === 'fl') && node.c && Array.isArray(node.c.k)) node.c.k = color || iconColor();
+    Object.values(node).forEach(n => recolorLottie(n, color));
   }
 }
 // 主题差异化图标: data-anim-dark/data-anim-light 声明深浅各用什么 (主题按钮 sun/moon)
@@ -1497,9 +1684,14 @@ async function mountIcon(el, name) {
     anim.addEventListener('complete', () => {       // 一次性手势播完归位, 保持静止长相统一
       if (el._goRest) { el._goRest = false; anim.goToAndStop(el._rest, true); }
     });
-    // 反馈型(无 cmd 无 mode): 按下即播保持即时感; 命令型/toggle 由 click 流程控制, 确保状态与命令一致
+    // 反馈型(无 cmd 无 mode): 遥控 D-Pad 动作在按下, 图标也按下即播保持即时感;
+    // 其余(常用键图标键等)动作在 click, 播放也改到 click——滑动起手不再"播动画假误触"
     if (!el.dataset.cmd && el.dataset.mode !== 'toggle') {
-      el.addEventListener('pointerdown', () => playPulse(el));
+      if (el.dataset.rdir) {
+        el.addEventListener('pointerdown', () => playPulse(el));
+      } else {
+        el.addEventListener('click', () => { if (!kpLocked()) playPulse(el); });
+      }
     }
     return true;
   } catch (e) { return false; }
@@ -1522,6 +1714,61 @@ function playPulse(el) {
   else a.playSegments([f0, f1], true);                          // 正放: 波纹向内收
   el._goRest = true;
 }
+
+// ---- 状态图标 (conn 常驻三态 + toast 随文案): 加载/成功/失败 ----
+// conn:  连接中=loadingV2 循环; 已连接=checkmark 播一次停末帧; 未连接=error 播一次停末帧
+// toast: 失败文案=error(--danger色), 其余=checkmark(--ok色); 每次弹出重播
+// fetch/解析失败一律不加 .live -> CSS 隐藏图标 -> 纯文字兜底
+const okColor = () => theme === 'light' ? [0.094, 0.502, 0.220, 1] : [0.494, 0.906, 0.529, 1];   // --ok 深浅两主题
+const badColor = () => theme === 'light' ? [0.898, 0.282, 0.302, 1] : [1, 0.365, 0.365, 1];      // --danger 深浅两主题
+const warnColor = () => theme === 'light' ? [0.78, 0.47, 0.0, 1] : [1, 0.75, 0.25, 1];           // 琥珀警示 深浅两主题
+const infoColor = () => theme === 'light' ? [0.23, 0.51, 0.96, 1] : [0.31, 0.55, 1, 1];          // 蓝 (--acc) 提示
+const stateKey = (name, color) => theme + ':' + (color ? 'st:' : '') + name;   // 状态色版本与正文色版本分开缓存
+async function stateAnimData(name, color) {
+  const key = stateKey(name, color);
+  if (!iconCache[key]) {
+    const r = await fetch('anims/' + name + '.json');
+    if (!r.ok) return false;
+    const data = await r.json();
+    recolorLottie(data, color);
+    iconCache[key] = data;
+  }
+  return true;
+}
+function playStateIcon(box, name, color, loop) {
+  const key = stateKey(name, color);
+  if (box._ck !== key || !box._a) {   // 缓存键(主题:颜色:名字)变了才重建, 主题切换自动换色重挂
+    if (box._a) box._a.destroy();
+    box._a = lottie.loadAnimation({
+      container: box, renderer: 'svg', loop, autoplay: false,
+      animationData: JSON.parse(JSON.stringify(iconCache[key]))
+    });
+    box._a.setSpeed(1.4);
+    box._nm = name; box._ck = key;
+  } else box._a.loop = loop;
+  box.classList.add('live');
+  const a = box._a;
+  if (REDUCED.matches) { a.goToAndStop(loop ? 0 : a.totalFrames - 1, true); return; }   // 减少动态: 循环停首帧, 一次性停末帧
+  a.goToAndStop(0, true); a.play();   // 循环图标持续播; 一次性图标播完自然停在末帧
+}
+async function mountConnState() {
+  if (!window.lottie || !connIco) return;
+  const name = connState === 'ok' ? 'checkmark' : connState === 'bad' ? 'error' : 'loadingV2';
+  const color = connState === 'ok' ? okColor() : connState === 'bad' ? badColor() : null;   // 连接中走正文色
+  try {
+    if (!await stateAnimData(name, color)) return;
+    playStateIcon(connIco, name, color, connState === 'connecting');
+  } catch (e) { /* 资源缺失: 保持纯文字 */ }
+}
+async function mountToastIco(name) {
+  const box = $('#toastIco');
+  if (!box || !window.lottie) return;
+  const color = name === 'error' ? badColor() : name === 'warn' ? warnColor() : name === 'info' ? infoColor() : okColor();
+  try {
+    if (!await stateAnimData(name, color)) { box.classList.remove('live'); return; }
+    playStateIcon(box, name, color, false);
+  } catch (e) { box.classList.remove('live'); }
+}
 async function remountIcons() {
   for (const el of [...document.querySelectorAll('[data-anim],[data-anim-dark]')]) {
     if (el._anim) { el._anim.destroy(); el._anim = null; }
@@ -1529,12 +1776,14 @@ async function remountIcons() {
     el._goRest = false;
     if (await mountIcon(el, animName(el))) el.classList.add('has-ico');
   }
+  mountConnState();   // conn 状态小图标随主题换色重挂 (缓存按主题存, 切回秒出)
 }
 document.addEventListener('DOMContentLoaded', async () => {
   if (!window.lottie) return;   // lottie 未加载则保留 emoji/文字兜底
   for (const el of [...document.querySelectorAll('[data-anim],[data-anim-dark]')]) {
     if (await mountIcon(el, animName(el))) el.classList.add('has-ico');
   }
+  mountConnState();   // 初始「连接中」加载圈
 });
 
 // ---- Liquid Glass 折射层 (Tier 2: feDisplacementMap + SDF 贴图, 仅 Chromium backdrop 支持) ----
@@ -1615,14 +1864,16 @@ api('/api/cmd', { cmd: 'ping' })
   api('/api/cmd', { cmd: 'client_info', ver: ver, ua: navigator.userAgent.slice(0, 60) }).catch(() => { });   // 上报: 服务端日志可见每台客户端的版本
   let lastEdit = 0;
   textEl.addEventListener('input', () => { lastEdit = Date.now(); });
-  setInterval(async () => {
+  const checkVerOnce = async () => {
     if (document.visibilityState !== 'visible') return;   // 页面后台: 暂停
     if (composing || Date.now() - lastEdit < 5000) return; // 打字中: 稍后再刷
     try {
       const v = await getVer();
       if (v && v !== ver) location.reload();               // 页面已更新: 自动刷新
     } catch (e) { }
-  }, 30000);
+  };
+  setInterval(checkVerOnce, 30000);
+  document.addEventListener('visibilitychange', checkVerOnce);   // 回前台立即查一次, 不等下一个 30s tick
 })();
 </script>
 </body>
