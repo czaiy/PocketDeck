@@ -154,6 +154,11 @@ v1 暗染色玻璃=只是深色片；v2 白渐变=只是亮片；噪点 40% 灰=
   （Alt+Tab/OK 等计时器型动作不受影响——与用户"只有复制粘贴不行"现象完全吻合）。
   修复：锁状态全部时间戳化、600ms 自动过期 + touchcancel 立即解锁；
   泄漏模拟（5 秒前的滑动标记）不再拦截，正常 tap 通路回归通过。
+- **v3 click 丢失兜底**（用户实测"只有 Alt+Tab 有反应"）：该键动作绑 pointerup，
+  其余全绑 click——用户手机浏览器（Android 17）pointerdown 被 preventDefault 后不生成 click，
+  click 型按钮全灭。修复：keypop/remote 两面板 pointerup 捕获里**程序化补发带标记的合成 click**
+  （滑动中/锁定时不补发；350ms 窗口吞掉浏览器原生 click 防双触发）。
+  合成事件实测：无 click 环境下复制/粘贴/Alt+Tab 全部正常且零双发。
 
 ### 已验证
 - node --check 通过；CDP 真触摸实测：快扫/带 move 滑动均正确翻页；

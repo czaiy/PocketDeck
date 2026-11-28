@@ -736,6 +736,21 @@ btnRemote.onclick = async () => {
 // 阻断指针事件冒泡: 点遥控面板不能被当成触控板手势
 ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(ev =>
   remotePanel.addEventListener(ev, e => e.stopPropagation()));
+// 遥控面板 click 兜底: 同常用键——部分手机浏览器 pointerdown 被 preventDefault 后不生成 click
+let rmSynthAt = 0;
+remotePanel.addEventListener('pointerup', e => {
+  if (e.pointerType !== 'touch') return;
+  const btn = e.target.closest('button');
+  if (btn) {
+    rmSynthAt = Date.now();
+    const ce = new MouseEvent('click', { bubbles: true, cancelable: true });
+    ce.__rmSynth = true;
+    btn.dispatchEvent(ce);   // 程序化补发, 原生 click 由下方 capture 抑制
+  }
+});
+remotePanel.addEventListener('click', e => {
+  if (!e.__rmSynth && Date.now() - rmSynthAt < 350) { e.stopPropagation(); e.preventDefault(); }   // 吞原生 click 防双触发, 合成的放行
+}, true);
 
 // ---- 导航状态栏: 区域 / 当前控件 / 模式 ----
 // 服务端 /api/remote 返回 dict(engine/mode/zone/label/dialog/editing...),
@@ -954,7 +969,7 @@ document.addEventListener('click', e => {
 // ④ 动作级保险: 所有按钮入口 kpLocked() 复核锁状态, 事件层漏了也发不出请求
 const keypages = $('#keypages');
 let kpPage = 0, kpTouchX = null, kpMoved = false, kpMovedAt = 0;
-let kpPx = null, kpPy = null, kpSwipe = false, kpSwipeAt = 0, kpLockUntil = 0;   // pointer 层滑动跟踪(仅 touch, 鼠标绕过)
+let kpPx = null, kpPy = null, kpSwipe = false, kpSwipeAt = 0, kpLockUntil = 0, kpSynthAt = 0;   // pointer 层滑动跟踪(仅 touch, 鼠标绕过)
 function kpLock(holdMs) { kpLockUntil = Date.now() + (holdMs || 150); }   // 手势收尾宽限期: 迟到 click 都在 touchend 后 ~10ms 内, 150ms 足够
 function kpLocked() {   // 全部条件带时间戳自动过期: 手势异常(触摸被浏览器接管等)卡死也会在 600ms 内自愈
   const now = Date.now();
@@ -988,7 +1003,7 @@ keypop.addEventListener('touchend', e => {
   setTimeout(() => { kpMoved = false; }, 150);
 }, { passive: true });
 keypop.addEventListener('click', e => {
-  if (kpLocked()) { e.stopPropagation(); e.preventDefault(); kpMoved = false; }
+  if (kpLocked() || (!e.__kpSynth && Date.now() - kpSynthAt < 350)) { e.stopPropagation(); e.preventDefault(); kpMoved = false; }   // 原生 click 在补发窗口内吞掉, 合成的(带标记)放行
 }, true);
 // pointer 层滑动跟踪(仅触摸): 滑动中释放吞掉按钮 pointerup, 护住 Alt+Tab 等 pointer 类动作不被误触
 keypop.addEventListener('pointerdown', e => {
@@ -1004,7 +1019,17 @@ keypop.addEventListener('pointermove', e => {
     if (e.pointerType !== 'touch') return;
     const swipe = kpSwipe;
     kpPx = null; kpSwipe = false;
-    if (swipe) { kpLock(); if (ev === 'pointerup') { e.preventDefault(); e.stopPropagation(); } }
+    if (swipe) { kpLock(); if (ev === 'pointerup') { e.preventDefault(); e.stopPropagation(); } return; }
+    // click 兜底: 部分手机浏览器 pointerdown 被 preventDefault 后不生成 click, 抬起时程序化补发
+    if (ev === 'pointerup' && !kpLocked()) {
+      const btn = e.target.closest('button');
+      if (btn) {
+        kpSynthAt = Date.now();
+        const ce = new MouseEvent('click', { bubbles: true, cancelable: true });
+        ce.__kpSynth = true;   // 带标记: 免受下方 350ms 原生 click 抑制窗口影响
+        btn.dispatchEvent(ce);   // 手机浏览器不生成 click 时程序化补发
+      }
+    }
   }, true));
 // 面板已移入触控板内部: 阻断指针事件冒泡, 避免点按钮被当成触控板手势
 ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(ev =>
@@ -1017,6 +1042,23 @@ document.querySelectorAll('#keys button, #keypop button, #remote button').forEac
 });
 // 调试预览: ?demo=keys|sheet 自动展开对应面板, ?demo=probe 探测视口
 const demo = new URLSearchParams(location.search).get('demo');
+
+// ?diag=1 诊断小窗: 实时显示触摸事件/锁状态/请求/报错 (定位手机端误拦), 不带参数零开销
+if (new URLSearchParams(location.search).get('diag') === '1') {
+  const dg = document.createElement('div');
+  dg.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:999;background:rgba(0,0,0,.72);color:#7fff7f;font:10px/1.4 monospace;padding:6px 8px;border-radius:8px;max-width:78vw;pointer-events:none;white-space:pre-wrap;';
+  document.body.appendChild(dg);
+  const lines = [];
+  const dlog = s => { lines.unshift(s); if (lines.length > 7) lines.pop(); dg.textContent = lines.join('\n'); };
+  window.addEventListener('error', e => dlog('ERR ' + (e.message || '未知')));
+  keypop.addEventListener('pointerdown', e => dlog(`按下 ${e.pointerType} 锁=${kpLocked()}`), true);
+  keypop.addEventListener('pointercancel', e => dlog(`取消 ${e.pointerType} (浏览器接管)`), true);
+  keypop.addEventListener('pointerup', e => dlog(`抬起 ${e.pointerType} 锁=${kpLocked()} 滑=${kpSwipe}`), true);
+  keypop.addEventListener('click', e => dlog(`点击 ${String(e.target.textContent).trim().slice(0, 6)} 锁=${kpLocked()}`), true);
+  const of = window.fetch;
+  window.fetch = (u, o) => { dlog('→ ' + u + ' ' + JSON.stringify((o || {}).body || '')); return of(u, o); };
+  dlog('诊断开启');
+}
 if (demo === 'keys') keypop.classList.add('show');
 if (demo === 'sheet') sheetWrap.classList.add('show');
 if (demo === 'probe') {
