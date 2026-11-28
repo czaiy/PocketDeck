@@ -5216,6 +5216,7 @@ def api_mouse(data: dict) -> str:
 
 
 def api_key(data: dict) -> str:
+    log(f"api_key: {data}")   # 诊断: 手机按键请求是否到达服务端
     if "hold" in data:
         mod_hold(str(data["hold"]), True)
     elif "release" in data:
