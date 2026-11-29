@@ -19,6 +19,7 @@
    玻璃配方参考 liquidglassdesign.com: 小半径模糊+saturate, 顶边内阴影高光, 细描边, ::before 光泽 */
 :root {
   --bg:#0f1115;
+  --mic-slot:rgba(255,255,255,.22);        /* 电平槽: 深色玻璃上白槽 */
   --bg-glow1:rgba(79,140,255,.34); --bg-glow2:rgba(167,139,250,.26); --bg-glow3:rgba(34,211,238,.22);
   --surface:rgba(255,255,255,.04);          /* 伪玻璃面板(无blur) */
   --surface-2:rgba(255,255,255,.075);       /* 伪玻璃控件 */
@@ -49,6 +50,7 @@
 }
 :root[data-theme="light"] {
   --bg:#e9edf4;
+  --mic-slot:rgba(15,23,42,.14);           /* 电平槽: 浅色白玻璃上换暗槽(白槽不可见) */
   --bg-glow1:rgba(79,140,255,.34); --bg-glow2:rgba(167,139,250,.28); --bg-glow3:rgba(14,165,233,.26);
   --surface:rgba(255,255,255,.44);
   --surface-2:rgba(255,255,255,.60);
@@ -130,10 +132,17 @@ section { background:var(--surface); border:1px solid var(--line); border-radius
   box-shadow: inset 0 1px 0 var(--glass-rim); }
 h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weight:600; }
 
-/* 输入区（紧凑，置顶）：输入框 + 三按钮行 */
+/* 输入区（紧凑，置顶）：输入框(右缘内嵌圆形 🎤, 不占布局宽) + 三按钮行 */
 #keys { padding:10px 12px 12px; position:relative; }
 #textInput { width:100%; height:52px; background:var(--card2); border:none; border-radius:10px; color:var(--txt);
-  padding:8px 10px; font-size:15px; resize:none; outline:none; user-select:text; -webkit-user-select:text; }
+  padding:8px 54px 8px 10px; font-size:15px; resize:none; outline:none; user-select:text; -webkit-user-select:text; }
+#textInput::-webkit-scrollbar { width:0; height:0; display:none; }   /* 长文溢出隐藏滚动条视觉, 内部滚动(光标定位)仍可用 */
+/* 🎤 圆钮: 绝对定位叠在输入框右缘内侧, 不参与布局 → 框宽与原版(width:100%)完全一致 */
+#btnMicQuick { position:absolute; right:18px; top:18px; width:36px; height:36px; border:1px solid var(--chip-edge);
+  border-radius:50%; background-image:linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); color:var(--txt);
+  display:flex; align-items:center; justify-content:center; padding:0; font-size:16px;
+  box-shadow: var(--chip-drop); }   /* 透明磨砂(低透白渐变+blur): 凸起感只靠描边+投影(用户确认, 无 inset 高光) */
 #btnrow { display:flex; gap:8px; margin-top:8px; }
 #btnrow button { flex:1; height:42px; }
 
@@ -262,6 +271,22 @@ h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weigh
 .focus-row .nm small { display:block; font-size:10px; color:var(--sub); }
 .focus-row button { flex:none; height:32px; padding:0 12px; font-size:12px; border-radius:8px; }
 .focus-empty { font-size:12px; color:var(--hint); padding:4px 2px; }
+/* ---- 麦克风电平: 电平反馈弹窗常驻(mic-level 骨架+条), 通知 toast 直接覆盖显示、结束恢复; 灵动岛已移除 ---- */
+#micPanel { display:none; }
+#micMeterWrap { width:120px; height:6px; border-radius:3px; background:rgba(255,255,255,.18); overflow:hidden; }
+#micMeter { height:100%; width:0%; background:var(--acc); border-radius:3px; transition:width .12s linear; }
+/* 电平弹窗态: 复用文案弹窗布局骨架 —— 隐藏的图标+文字占位(visibility 保留宽度) + 电平条绝对定位填满,
+   两种弹窗在任何设备/字体下像素级同宽(不再依赖硬编码 meter 宽度做跨字体校准) */
+#toast.mic-level { position:fixed; }   /* 已是 fixed: 作为 meter 的 containing block */
+#toast.mic-level .toast-ico { display:inline-block; visibility:hidden; }   /* 占文案弹窗的图标位 */
+#toast.mic-level #toastT { visibility:hidden; }
+#toast.mic-level #micMeterWrap { position:absolute; left:18px; right:18px; width:auto; height:4px; margin:0;
+  top:50%; transform:translateY(-50%); background:var(--mic-slot); }
+#toast:not(.mic-level) #micMeterWrap { display:none; }   /* 通知态隐藏条(通知文案直接覆盖电平弹窗位置, 结束恢复) */
+#btnMicQuick.mic-on { color:var(--acc); box-shadow: 0 0 0 2px var(--acc); }
+#verTag { font-size:9px; opacity:.4; color:var(--sub); margin-left:4px; }   /* 版本徽标: 页面新旧自证 */
+/* 🎤 触摸热区外扩 8px: 按钮叠在输入框内, 手指触摸偏移 1-2mm 会落到 textarea → focus → 弹键盘 */
+#btnMicQuick::before { content:''; position:absolute; inset:-8px; border-radius:50%; }
 .ico { display:inline-block; width:22px; height:22px; }
 .ico svg { display:block; width:100%; height:100%; }
 .ico-sm .ico { width:16.5px; height:16.5px; }  /* skipBack 画布24(其余32), 补偿到与下一首视觉同大 */
@@ -314,6 +339,10 @@ button.danger:active { background:var(--danger-active); }
 <main>
   <section id="keys">
     <textarea id="textInput" placeholder="打字/语音实时上屏 · 点文字移动电脑光标 · 空框滑动移光标 · 退格直删电脑文字"></textarea>
+    <button id="btnMicQuick" data-anim="mic" tabindex="-1" aria-label="手机当电脑麦克风"><span class="emo">🎤</span></button>
+    <div id="micPanel" style="display:none">
+      <div id="micMeterWrap"><div id="micMeter"></div></div>
+    </div>
     <div id="btnrow">
       <button id="btnRemote" data-anim="move" data-mode="toggle" data-on="last" aria-label="遥控模式"><span class="emo">遥控模式</span></button>
       <button id="btnKeys" data-anim="command" aria-label="常用键"><span class="emo">常用键</span></button>
@@ -450,6 +479,11 @@ button.danger:active { background:var(--danger-active); }
       <button id="btnKbLink" aria-label="触控板点按联动手机键盘"><span class="emo">⌨ 点按联动</span></button>
     </div>
     <div class="focus-empty" style="margin:0 14px 6px">开启后触控板「点按」时电脑识别落点：是输入框则手机自动弹键盘，非输入框不弹。</div>
+    <h4>https 证书</h4>
+    <div class="grid">
+      <button id="btnCert" aria-label="安装 https 证书消除浏览器不安全提示"><span class="emo">🔒 装证书</span></button>
+    </div>
+    <div class="focus-empty" style="margin:0 14px 6px">消除地址栏「不安全」划杠：点按钮下载证书 → 手机「设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书」选中下载的 kzk-ca.crt → 重启浏览器。一次安装永久有效。</div>
     <h4>输入框聚焦</h4>
     <div class="grid">
       <button id="btnLearn" data-anim="mapPin" aria-label="记录输入框位置"><span class="emo">📍</span> 记录位置</button>
@@ -506,13 +540,49 @@ async function api(path, data) {
 }
 
 let toastTimer;
+let micMeterMode = 'panel';   // 电平条当前位置: panel(隐藏宿主) / toast(顶部电平弹窗常驻)
+function micMeterPlace(mode) {
+  if (micMeterMode === mode) return;
+  micMeterMode = mode;
+  const mw = $('#micMeterWrap');
+  if (mode === 'panel') {              // 关麦: 回隐藏宿主, 弹窗全收
+    $('#toast').classList.remove('mic-level');
+    if (mw) { const mp = $('#micPanel'); if (mp) mp.appendChild(mw); }
+    $('#toast').classList.remove('show');
+  } else if (mode === 'toast') {       // 电平条回到顶部弹窗常驻(结构对齐文案弹窗)
+    const el = $('#toast');
+    if (mw) { mw.style.display = ''; el.appendChild(mw); }
+    el.classList.add('mic-level');             // 隐藏骨架占位 + meter 绝对定位填满 → 与文案弹窗像素同宽
+    $('#toastT').textContent = '麦克风已开启';   // 占位文字(visibility:hidden, 只贡献宽度)
+    $('#toastIco').classList.remove('live');   // 图标占位由 .mic-level 的 visibility 规则负责
+    el.classList.add('show');
+  }
+}
+function micMeterShow(rms) {
+  mic.lastRms = rms;   // 诊断: 真机说话 rms 数值(联动/阈值标定用)
+  const pct = Math.min(100, rms * 800);   // 增益映射: AGC 下轻声 0.01~0.03 也可视(16~24%), 语音 0.05+ → 40%+
+  const el = $('#micMeter');
+  if (el) el.style.width = pct.toFixed(1) + '%';
+}
 function toast(t, type) {
   const el = $('#toast');
+  el.classList.remove('mic-level');   // 通知: 撤电平态(条隐藏, 通知文案直接覆盖电平弹窗位置)
+  $('#toastT').style.visibility = '';
+  $('#toastIco').style.visibility = '';
   $('#toastT').textContent = t; el.classList.add('show');
   type = type || (/失败|错误|无效|未连|异常/.test(t) ? 'error' : /重试|重置|无需|关机/.test(t) ? 'warn' : 'checkmark');   // 自动分级: 错误=红叉 警告=琥珀 其余=绿勾
   mountToastIco(type);   // checkmark=绿勾 error=红叉 warn=琥珀警示 info=蓝圈提示
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  toastTimer = setTimeout(() => {
+    el.classList.remove('show');
+    if (mic._opening) mic._opening = false;
+    if (mic.on) {
+      micMeterMode = 'toast';
+      $('#toastT').textContent = '麦克风已开启';   // 占位文字固定: 否则电平弹窗宽度跟随前一个通知文案长度
+      el.classList.add('mic-level');
+      el.classList.add('show');
+    }   // 通知结束: 电平反馈弹窗恢复常驻显示(mode 未变时直接补类, micMeterPlace 会短路)
+  }, 1600);
 }
 
 // ---- 触控板 ----
@@ -1070,7 +1140,7 @@ if (demo === 'probe') {
 // 协议(见 server.py stream_input): {at,del,ins} 锚定编辑 / {at} 光标定位 / {key,n} 相对按键 / {reset} 镜像归零
 // 第一性原理: 旧方案"盲发 del/ins + 客户端猜电脑光标"一处竞态即永久发散; 锚定操作单条自含坐标,
 // 丢包/乱序只影响那一条, 后续自动回正。
-const textEl = $('#textInput');
+const textEl = $('#textInput');   // 高度固定 52px(CSS), 无自适应逻辑——历史 fitText 已删(用户确认不要变大)
 // ---- 字形簇(glypheme)坐标: 协议统一单位 = 用户感知字符(1 个 emoji 算 1) ----
 // JS 字符串索引是 UTF-16 码元(emoji=2), 电脑端方向键/退格按感知字符移动 —— 发送 at/del 前必须换算。
 // 无 Intl.Segmenter 的旧浏览器退化为码点([...s], 代理对仍算 1, 复杂 ZWJ emoji 会偏差, 可接受)。
@@ -1377,17 +1447,33 @@ textEl.addEventListener('focus', () => {
 // ---- ⌨ 点按联动: 开启后触控板「点按」发往电脑时附带落点判定,
 //      服务端判定点击落在输入框上 -> 手机输入框聚焦弹键盘(直接打字);
 //      非输入区域不弹。右键不触发。状态持久化。 ----
-let kbLink = localStorage.getItem('kzq_kb_link') === '1';
+// 默认开: 联动开关存 localStorage, 按 origin 隔离 —— https 迁移/换机/清缓存都会丢档导致
+// 触控板点按不再弹键盘(need_check 首条件被挡), 故语义改为「显式关才关」。
+// 键名 v2: 旧键 kzq_kb_link 已被旧版页面污染成 '0'(旧版加载即无条件写入 false 态,
+// 修复版读 '0' 会"尊重"坏档导致修复无效), 换新键彻底与坏档切割。
+let kbLink = localStorage.getItem('kzq_kb_link_v2') !== '0';
 const btnKbLink = $('#btnKbLink');
 function applyKbLink() {
   btnKbLink.classList.toggle('on', kbLink);
-  localStorage.setItem('kzq_kb_link', kbLink ? '1' : '0');
+  localStorage.setItem('kzq_kb_link_v2', kbLink ? '1' : '0');
 }
 applyKbLink();
 btnKbLink.onclick = () => {
   kbLink = !kbLink;
   applyKbLink();
   toast(kbLink ? '联动开：点框弹键盘' : '联动关', 'info');
+};
+// ---- 🔒 装证书: 下载自签 CA 证书, 手机安装后地址栏划杠消失(用户 CA 在 Android Chrome/Edge 中被信任) ----
+$('#btnCert').onclick = () => {
+  if (confirm('安装步骤（一次安装永久有效）:\n\n'
+    + '1. 点「确定」下载证书 kzk-ca.crt\n'
+    + '2. 手机 设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书\n'
+    + '3. 在 Download 里选中 kzk-ca.crt 安装\n'
+    + '4. 完全关闭浏览器后重新打开，地址栏划杠消失\n\n'
+    + '现在开始下载？')) {
+    window.open('/mic-cert?t=' + encodeURIComponent(token));
+    toast('证书下载中，按上面步骤安装', 'info');
+  }
 };
 // 键盘直删与边界逃逸(预填失败/镜像为岛时, 电脑端还有镜像外的前缀/后缀内容):
 // - 空框退格 / 框首退格: 相对退格删电脑光标前的字(岛外前缀对镜像不可见)
@@ -1436,7 +1522,9 @@ textEl.addEventListener('keydown', e => {
 // touchmove preventDefault 拦不完全; 与其和原生手势仲裁抢事件, 不如空框时给输入框盖一层透明
 // 手势层独占触摸——滑动发←/→/↑/↓(约32px一格, 长滑连发), 点按聚焦弹键盘; 有字立刻摘掉不影响编辑。
 const padOv = document.createElement('div');
-padOv.style.cssText = 'position:absolute;left:12px;right:12px;top:10px;height:52px;z-index:2;touch-action:none;display:none';
+// 空框手势层: 挂 #keys(与 textarea 同布局), right 避开右缘内嵌的 🎤 圆钮(钮左缘距容器右 66px),
+// 否则点麦克风会被手势层吞成"点输入框"(focus→弹键盘+电脑聚焦)
+padOv.style.cssText = 'position:absolute;left:12px;right:66px;top:10px;height:52px;z-index:2;touch-action:none;display:none';
 $('#keys').appendChild(padOv);
 function updatePadOv() {
   padOv.style.display = (!composing && !textEl.readOnly && textEl.value === '') ? 'block' : 'none';
@@ -1892,6 +1980,115 @@ window.addEventListener('resize', () => {
 solidQuery.addEventListener('change', applyRefract);
 applyRefract();
 
+// ---- 手机当电脑麦克风: getUserMedia → AudioWorklet 攒 Int16 包 → POST /mic_audio ----
+// 同源(https 二维码)直接 fetch 免跨域; sid 标识一次采集会话, 服务端见新 sid 重锚水位线(重开/刷新不死锁);
+// AudioWorklet 不可用时退 ScriptProcessor; 链式串行 POST 保包序, 积压>4 包丢弃保实时
+const MIC_WORKLET_SRC = 'class MicTap extends AudioWorkletProcessor{process(inputs){const c=inputs[0]&&inputs[0][0];if(c)this.port.postMessage(c.slice(0));return true;}}registerProcessor("mic-tap",MicTap);';
+const mic = {
+  on: false, seq: 0, sid: '', sr: 48000, chunk: 9600,          // chunk ≈ 200ms@48k, 实际按 ctx.sampleRate 换算
+  buf: [], bufLen: 0, sent: 0, dropped: 0, pending: 0, lastErr: '', lastRms: 0,
+  chain: Promise.resolve(),                                    // 串行发送链: 保证包序(fetch 链式 then)
+  ctx: null, stream: null, wakeLock: null, _opening: false,    // 开麦 toast 存活期标记: 期间岛不让位
+};
+// micMeterShow 在 toast 区定义(三宿主分流: panel/toast 条形 + island 圆环), 此处不再重复声明
+function micFeed(f32) {
+  if (!mic.on) return;
+  mic.buf.push(f32);
+  mic.bufLen += f32.length;
+  if (mic.bufLen >= mic.chunk) micFlush();
+}
+function micFlush() {
+  const all = new Float32Array(mic.bufLen);
+  let off = 0;
+  for (const c of mic.buf) { all.set(c, off); off += c.length; }
+  mic.buf = []; mic.bufLen = 0;
+  let sum = 0;
+  const pcm = new Int16Array(all.length);
+  for (let i = 0; i < all.length; i++) {
+    const v = Math.max(-1, Math.min(1, all[i]));
+    pcm[i] = v < 0 ? v * 32768 : v * 32767;
+    sum += all[i] * all[i];
+  }
+  micMeterShow(Math.sqrt(sum / all.length));
+  if (mic.pending > 4) { mic.dropped++; return; }   // 网络慢: 丢整包保实时, 静音垫片在服务端兜底
+  mic.pending++;
+  mic.chain = mic.chain.then(() =>
+    fetch(`/mic_audio?t=${encodeURIComponent(token)}&seq=${mic.seq++}&sid=${mic.sid}&sr=${mic.sr}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer })
+  ).then(() => { mic.sent++; mic.pending--; })
+   .catch(e => { mic.pending--; mic.dropped++; mic.lastErr = String((e && e.message) || e); });
+}
+function micStop(quiet) {
+  mic.on = false;
+  try { mic.stream && mic.stream.getTracks().forEach(t => t.stop()); } catch (e) { }
+  try { mic.ctx && mic.ctx.close(); } catch (e) { }
+  try { mic.wakeLock && mic.wakeLock.release(); } catch (e) { }
+  mic.stream = mic.ctx = mic.wakeLock = null;
+  $('#btnMicQuick').classList.remove('mic-on');
+  micMeterPlace('panel');   // 电平条回隐藏宿主 + 灵动岛/电平弹窗收起
+  micMeterShow(0);
+  if (!quiet) toast('麦克风已关闭');
+}
+async function micStart() {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast('麦克风需要 https 页面，请用 https 二维码打开', 'info');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+    });
+  } catch (e) {
+    toast('麦克风权限被拒绝，请在浏览器设置允许后重试', 'error');
+    return;
+  }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try { await ctx.resume(); } catch (e) { }
+  const src = ctx.createMediaStreamSource(stream);
+  const sink = ctx.createGain();   // 0 增益落水: 保证节点被拉流又不外放(免回声)
+  sink.gain.value = 0;
+  sink.connect(ctx.destination);
+  let node = null;
+  if (ctx.audioWorklet) {
+    try {
+      const url = URL.createObjectURL(new Blob([MIC_WORKLET_SRC], { type: 'application/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      node = new AudioWorkletNode(ctx, 'mic-tap', { numberOfOutputs: 1 });
+      node.port.onmessage = e => micFeed(e.data);
+    } catch (e) { node = null; }
+  }
+  if (!node) {   // 旧 iOS 等: ScriptProcessor 兜底
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = e => micFeed(e.inputBuffer.getChannelData(0).slice(0));
+  }
+  src.connect(node);
+  node.connect(sink);
+  mic.stream = stream;
+  mic.ctx = ctx;
+  mic.sr = ctx.sampleRate || 48000;
+  mic.chunk = Math.round(mic.sr * 0.2);
+  mic.sid = Math.random().toString(36).slice(2, 10);   // 新会话: 服务端重锚水位线
+  mic.on = true;
+  try {
+    if (navigator.wakeLock) mic.wakeLock = await navigator.wakeLock.request('screen');   // 亮屏锁: 后台/息屏采集会被系统掐断
+  } catch (e) { }
+  $('#btnMicQuick').classList.add('mic-on');
+  mic._opening = true;        // 开麦 toast 存活期: 岛已移除, 通知不干扰; 结束回调恢复电平弹窗常驻
+  micMeterPlace('toast');     // meter 移入顶部弹窗(开麦提示期隐藏, 提示结束以 mic-level 常驻)
+  toast('麦克风已开启');
+}
+async function micToggle() {          // 输入框右侧 🎤 开关
+  if (mic.on) { micStop(); return; }
+  await micStart();
+}
+// 触摸防误弹键盘: 按钮叠在输入框内, 捕获段 preventDefault 阻止触摸焦点转移到 textarea;
+// pointerup 直接触发开关(绕开 click 兼容层, pointerdown preventDefault 不影响 pointerup)
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest('#btnMicQuick')) e.preventDefault();
+}, true);
+$('#btnMicQuick').addEventListener('pointerup', e => { e.preventDefault(); micToggle(); });
+
 // ---- 连接检测 ----
 api('/api/cmd', { cmd: 'ping' })
   .then(() => setConn('已连接'))
@@ -1909,12 +2106,23 @@ api('/api/cmd', { cmd: 'ping' })
   const ver = await getVer();
   if (!ver) return;
   window.__CLIENT_VER = ver;
+  const vt = $('#verTag');
+  if (vt) vt.textContent = 'v' + ver.slice(-4);   // 版本徽标(header 已有空位): 用户截图即自证页面新旧(版本不同步是历次"修了没效果"的根因之一)
   api('/api/cmd', { cmd: 'client_info', ver: ver, ua: navigator.userAgent.slice(0, 60) }).catch(() => { });   // 上报: 服务端日志可见每台客户端的版本
   let lastEdit = 0;
+  let staleSkips = 0;
   textEl.addEventListener('input', () => { lastEdit = Date.now(); });
   const checkVerOnce = async () => {
     if (document.visibilityState !== 'visible') return;   // 页面后台: 暂停
-    if (composing || Date.now() - lastEdit < 5000) return; // 打字中: 稍后再刷
+    if (composing || Date.now() - lastEdit < 5000) {      // 打字中: 稍后再刷
+      // 兜底: 连续 3 个周期都被打字延迟 → 强制做一次检查, 防止页面一直挂着旧代码跑
+      if (++staleSkips >= 3) {
+        staleSkips = 0;
+        try { const v = await getVer(); if (v && v !== ver) location.reload(); } catch (e) { }
+      }
+      return;
+    }
+    staleSkips = 0;
     try {
       const v = await getVer();
       if (v && v !== ver) location.reload();               // 页面已更新: 自动刷新

@@ -4,6 +4,12 @@ server.log
 server.log.*.tmp
 focus_profiles.json
 focus_pos.json
+https_key.pem
+https_cert.pem
+https_ca.pem
+https_ca_key.pem
+mic_dump_*.wav
+cable_test_*.wav
 
 # 备份与调试产物
 *.bak
@@ -12,6 +18,7 @@ __pycache__/
 
 # 本地运行环境
 .venv/
+vb-cable/
 
 # 测试浏览器配置(体积大且含本地数据)
 tests/chrome-profile/

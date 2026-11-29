@@ -1,5 +1,758 @@
 # Changelog
 
+## 2026-11-30 — 🎤 二十八轮：两级证书链（手机安装 CA 后 ERR_CERT_AUTHORITY_INVALID 根治，E2E 39/39）
+
+### 用户反馈「装了证书还是 ERR_CERT_AUTHORITY_INVALID」→ 真根因
+- 旧体系是**单张自签叶子证书**（生成时 `BasicConstraints(ca=False)`）——Android 用户 CA 信任锚
+  **要求 CA=TRUE 的证书**，CA=false 的证书作为信任锚无效 → 装了照样报错。
+- 修复（两级链）：`mic_hub.ensure_tls` 重写——
+  - **本地根 CA**（`CA=TRUE`+keyCertSign，10 年，`https_ca.pem`+`https_ca_key.pem`）首次生成后
+    复用（换 IP 只重签 leaf 不换 CA → 手机装一次永久有效）；
+  - **服务器证书由 CA 签发**（SAN 含 IP、EKU serverAuth、825 天），`https_cert.pem` = leaf+CA 链；
+  - 旧单证书自动迁移（issuer ≠ 新 CA → 重签）；
+  - `/mic-cert` 改回 **CA 证书**（手机装的应该是它）；`.gitignore` 补 https_ca*.pem。
+
+### 手机操作（重新来一遍）
+1. 刷新页面 → 更多 → 🔒 装证书 → 下载**新** CA 证书（旧安装的无效证书可在系统里删除）
+2. 设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 → 选 kzk-ca.crt
+3. 完全关闭浏览器重开 → 地址栏划杠消失
+
+### 验收（test_mic_phone_e2e.py **39/39**）
+- 新增：/mic-cert 返回的证书 **CA=TRUE**（cryptography 解析 BasicConstraints 实证——信任锚有效性）；
+- 旧证书文件删除后全套重新生成，全部既有断言保持。
+
+## 2026-11-30 — 🎤 二十六轮补充：装证书端点与按钮（划杠根治方案，E2E 38/38）
+
+### 「https 划杠/安全证书有问题」优化方案
+- 自签证书的「不安全」提示是浏览器对不受信 CA 的标准行为，服务端无法消除；
+- **Android Chrome/Edge 信任「用户手动安装的 CA」**——安装我们的证书一次，划杠永久消失；
+- 实现：
+  - 服务端 `GET /mic-cert`：返回 https_cert.pem（application/x-x509-ca-cert + kzk-ca.crt 下载头，无需 token——公钥材料）；
+  - 更多面板第 2 页「🔒 装证书」按钮：confirm 显示安装步骤（设置→安全→加密与凭据→安装证书→CA 证书→选 kzk-ca.crt→重启浏览器）+ 确认后下载。
+
+### E2E（38/38）
+- 新增：/mic-cert 端点（PEM 头+下载头）、装证书按钮存在；
+- 浅色段重构：淡蓝条/暗槽/磨砂/证书检查集中在浅色页面存活窗口内（slot 原始值诊断显示此前在
+  removeItem 恢复后查询——theme 已回 dark 必失败）。
+
+## 2026-11-30 — 🎤 二十七轮：🎤 透明磨砂定型（用户确认，E2E 36/36）
+
+### 用户反馈调整
+- 「透明一点，磨砂渐变，保留描边和投影，凸起感靠描边就够了」。
+
+### 实现
+- 背景：chip-grad 实渐变 → **低透白渐变** `linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.05))`
+  + `backdrop-filter:blur(8px)`（真磨砂，透出 textarea 底色）；
+- **去 inset 高光**（凸起感只靠描边+投影）；描边 chip-edge、投影 chip-drop 保留。
+
+### 验收（test_mic_phone_e2e.py **36/36**）
+- 断言更新：渐变 ✓ / 描边 1px ✓ / **boxShadow 无 inset** ✓ / backdropFilter blur ✓；
+  浅色电平条淡蓝、暗槽、电平弹窗常驻等全部既有断言保持。
+
+## 2026-11-30 — 🎤 二十六轮：浅色 🎤 凹陷感修复（磨砂凸起同语言，E2E 36/36）
+
+### 用户反馈
+- 浅色模式 🎤 键像凹陷进去的。
+
+### 根因与修复
+- 🎤 背景用 `var(--card2)` 与其叠放的 textarea **完全同色**（浅色 = 白 60%）→ 融为一体无凸起语言
+  → 视觉凹陷。深色下 card2 微亮于深底不明显。
+- 修复：换与页面按钮一致的磨砂凸起——`background-image:var(--chip-grad)`（主题渐变）+
+  `border:1px var(--chip-edge)` + `inset 高光` + `chip-drop 投影`。
+
+### 验收（test_mic_phone_e2e.py **36/36**）
+- 新增：浅色下 🎤 background-image 含 gradient + border 1px 断言；既有断言全保持。
+
+## 2026-11-30 — 🎤 二十五轮：恢复暗槽变量（浅色电平槽可见性，E2E 35/35）
+
+### 用户确认
+- 电平条颜色不用改（淡蓝 #3b82f6/#4f8cff 主题化）✓；**暗槽变量需要**——浅色白玻璃上白槽不可见。
+
+### 实现
+- 恢复 `--mic-slot` 主题化变量：深色 `rgba(255,255,255,.22)` 白槽 / **浅色 `rgba(15,23,42,.14)` 暗槽**；
+  mic-level 槽引用 `var(--mic-slot)`。电平条保持 `var(--acc)`（上轮深蓝已回滚）。
+
+### 验收（test_mic_phone_e2e.py **35/35**）
+- 新增：浅色 --mic-slot 变量值断言（正则容忍 .14/0.14 写法）、浅色电平条 #3b82f6 断言；
+- 触控板 n=0 为偶发假回归（重跑 PASS）。
+
+## 2026-11-30 — 🎤 二十四轮：浅色电平条颜色定稿（主题化淡蓝，E2E 34/34）
+
+### 过程
+- 用户反馈浅色电平条与背景接近 → 尝试深蓝 #1d4ed8 → 用户确认「不用改里面的颜色，淡蓝色就可以」
+  → 回滚深蓝，保持主题化淡蓝：**浅色 --acc = #3b82f6（本来就更深一档）/ 深色 = #4f8cff**。
+- 深蓝/暗槽的临时变量已回滚删除。
+
+### 验收（test_mic_phone_e2e.py **34/34**）
+- 浅色主题 reload 后 micMeter computed = rgb(59,130,246)（#3b82f6）精确校验；
+- 浅色段放流程末尾（reload 关麦会改变 meter 位置，避免后续 toast 内断言撞 null）。
+
+## 2026-11-30 — 🎤 二十四轮：浅色模式电平条深蓝化（对比度区分，E2E 34/34）
+
+### 用户反馈
+- 浅色模式下电平条颜色和弹窗背景太接近（--acc #4f8cff 中蓝在白玻璃上对比度不足）。
+
+### 修复
+- 新增主题化变量 `--mic-meter`（电平条色）/ `--mic-slot`（电平槽色）：
+  - 深色：`#4f8cff` + 白槽（不变）；
+  - **浅色：`#1d4ed8` 深蓝（白底对比度 5.9:1）+ 暗槽 rgba(15,23,42,.14)**；
+- `#micMeter` 引用 `--mic-meter`，mic-level 槽引用 `--mic-slot`。
+
+### 验收（test_mic_phone_e2e.py **34/34**）
+- 新增：浅色主题 reload 后 micMeter computed = rgb(29,78,216)；
+- 浅色段移至流程末尾（reload 关麦会改变 meter 位置，避免后续 toast 内断言撞 null）。
+
+## 2026-11-30 — 🎤 二十三轮：输入框「随文字变大」真根治（fitText 从未删净，E2E 33/33）
+
+### 用户再问「输入框老是跟着文字变多而扩大」→ 全文 grep 揪出真相
+- **`fitText` 函数 + input 监听 + 4 处调用从未删净**——UI 二轮（turn 26）的「撤掉自适应高度」
+  实际只删了 CSS（max-height）和部分调用点，**函数定义/监听/4 处调用全部存活**；
+  此前多轮「页面版本旧」的归因是**误诊**——用户页面是新版，是代码里 fitText 一直活着。
+- 修复：删 `fitText` 函数 + `input` 监听 + 读回预填/回车清空/resetMirror/退格 4 处调用；
+  textarea 高度回归纯 CSS 固定 52px。
+- 全文 grep 确认零残留（仅注释提及）。
+
+### 教训留档
+- 「删某功能」类改动必须**功能名全文 grep 验证零残留**，不能只删肉眼可见的调用点；
+  本例 fitText 逃过 7 轮检查（每轮 E2E 只断言了别的），直到用户三次反馈才全文抓到。
+
+### 验收（test_mic_phone_e2e.py **33/33**）
+- 「输入框固定高度」断言（塞 400 字符 offsetHeight=52）保持 ✓；全套回归通过。
+
+## 2026-11-30 — 🎤 二十二轮：电平弹窗宽度跟随通知文案修复（占位文字重置，E2E 33/33）
+
+### 用户反馈「为什么他跟随前面的弹窗一样，只用和麦克风已开启的弹窗一样就可以」→ 根因
+- 通知显示时 `toastT` 被写成通知文案（如「方向：焦点导航」）；通知结束恢复 mic-level 时**只补了类、
+  没重置占位文字** —— mic-level 态 toastT `visibility:hidden` 只贡献宽度 → **电平弹窗宽度跟随前一个
+  通知的文案长度变化**。
+- 修复：恢复时占位文字固定重置为「麦克风已开启」→ 电平弹窗恒为该文案弹窗宽度。
+
+### 验收（test_mic_phone_e2e.py **33/33**）
+- 新增：恢复后占位文字重置断言（toastT==='麦克风已开启'）；既有断言全保持。
+
+## 2026-11-30 — 🎤 二十一轮：圆环岛整体移除（最终定稿：电平弹窗常驻+通知覆盖+关麦全收，E2E 32/32）
+
+### 用户最终决定
+- 「算了圆环岛去除吧岛全部移除，只保留电平反馈弹窗常驻 + 关麦消失，通知期间弹窗不动」——灵动岛
+  （SVG 环/radio/让位）整体移除，回归极简。
+
+### 移除
+- HTML：`#micIsland`（SVG 环/图标/meter 宿主）整块；JS：`micMeterPlace('island')` 分支、
+  `micMeterShow` 岛态分支、`placeIslandByToast`、`ensureRadioAnim`/`_radioAnim`、`micIslandShrink`；
+  CSS：`#micIsland*` 全部规则；E2E：全部岛断言（让位/岛径/岛内条/radio/dash/贴缘/静默/重现/原子驱动）。
+- `static/anims/radio.json` 保留（无引用，可后续复用）。
+
+### 最终行为
+- 点 🎤 → toast「麦克风已开启」（1.6s，右侧干净）→ **电平反馈弹窗常驻**（mic-level 骨架+蓝条随说话动）；
+- **通知出现**：直接覆盖弹窗位置显示（条隐藏），结束恢复电平弹窗（`mic-level` 直接补类, micMeterPlace
+  对 mode 未变会短路——直接 add 类修复恢复缺口）；
+- 关麦 → meter 回宿主 + mic-level 移除 + toast「麦克风已关闭」提示（正常反馈）→ 全收。
+
+### 排障留档
+- micStart 曾漏 `place('toast')`（只加了 `_opening` 标记）→ meter 不入弹窗+`_opening` 不复位；
+  结束回调缺 `show` 恢复；「关麦后 show=True」= 「麦克风已关闭」提示存活期（正常反馈，断言修正）。
+
+### 验收（test_mic_phone_e2e.py **32/32**，连跑两次稳定）
+- 开麦提示期右侧干净、mic-level 常驻、通知覆盖恢复、条驱动 40%、结构同构、关麦全收、
+  触控板联动 check:true、音频全链 31 包 0 失败。
+
+## 2026-11-30 — 🎤 二十轮：开麦 toast 与岛解耦（图1 圆圈消失+电平弹窗常驻回归，E2E 41/41）
+
+### 用户重申原始设计（turn 15 三度）→ 根因
+- **开麦提示 toast 也会触发岛让位**（`toast()` 的让位逻辑无差别作用于所有 toast）——「麦克风已开启」
+  旁边出现图 1 的静默圆球；toast 结束又被十八轮改成岛常驻+弹窗废弃 → 电平弹窗消失。
+- 最终状态机（用户逐条确认）：**开麦 toast 单独显示（右侧无岛）→ 结束后电平反馈集弹窗常驻 →
+  通知出现岛让位（右侧，出现即圆环态）→ 通知结束恢复弹窗 → 关麦全收**。
+
+### 实现
+- `mic._opening` 标记：开麦 toast 存活期**岛不让位**（toast() 让位逻辑加 `!mic._opening`）；
+- 结束回调三态：开麦提示结束 → 复位标记 + `place('toast')` 电平弹窗常驻；通知结束 → `place('toast')`
+  岛归还；非说话态不受影响；
+- micStart 移除 `place('island')`（岛只在通知期出现）。
+
+### 验收（test_mic_phone_e2e.py **41/41**）
+- 新增：开麦提示期无岛（_opening=true + 岛 display none + 非 mic-level）、
+  开麦提示结束后电平弹窗常驻（_opening=false + mic-level + meter 在位）、
+  通知结束恢复电平弹窗（岛归还）、通知期岛让位全链（岛径=弹窗高/条 84%/radio/dash）、既有断言保持。
+
+## 2026-11-30 — 🎤 十九轮：消灭空心圆球中间态——岛出现即圆环（真机截图钉死形态，E2E 44/44）
+
+### 用户真机截图（v7976）钉死形态要求
+- **图 1（不要）**：开麦 toast 期岛以「空心圆球」出现（玻璃圆无弧）——静默圆球态；
+- **图 2（要）**：toast 结束后的圆环岛（SVG 环+radio+深芯）。
+- 「重新分析」结论：岛的出现瞬间不应有空心圆球中间态——**出现即圆环**。
+
+### 修复
+- `micMeterPlace('island')`：岛出现即 `.on` + 初始弧长（max(上次电平×800, 15%)）——跳过圆球态；
+- **保持带同步圆环化**：轻声（0.003~0.006）维持圆环形态（弧缩到最小 5% 不消失），不再退化为
+  无弧圆球；展开阈值 0.008→0.006；静默 <0.003 1200ms 收回（整岛消失）；
+- **状态只剩两形态：圆环态 或 消失**——任何时刻不会出现空心圆球。
+
+### 验收（test_mic_phone_e2e.py **44/44**）
+- 全部既有断言保持（岛径=弹窗高/条 84%/radio/dash 动态/静默收回/触摸防键盘/联动/音频全链）；
+- 测试原子化升级（toast 态驱动防假音源包覆盖）。
+
+## 2026-11-30 — 🎤 十八轮：最终形态定稿——有声圆环岛常驻，删电平弹窗（E2E 44/44）
+
+### 用户需求最终厘清
+- 「为什么一直有那个圆圈（电平弹窗），我要的是有声音显示那个圆环岛一直显示呀」——十五轮的
+  **岛常驻方向是对的**，当时体验差是「收回后永不重现」bug（十六轮已修）+ 电平弹窗被废让用户
+  误判方向。本轮正式定稿：**删电平弹窗常驻，说话期间圆环岛持续显示**。
+
+### 最终状态机（定稿）
+```
+点 🎤 → toast「麦克风已开启」+ 岛出现（有声即蓝弧+radio+岛内条）
+说话中：岛持续（弧随音量、radio 循环）
+静默 1200ms → 整岛收起（不挂圆圈）
+再说话 → 岛自动重现
+通知出现 → 岛贴通知右侧让位；通知结束 → 岛保留继续
+关麦 → 全收
+```
+- micStart: `place('island')`；toast() 结束回调: `if (mic.on) place('island')`（岛保留）；
+  mic-level 电平弹窗路径保留代码但流程不再使用。
+
+### 验收（test_mic_phone_e2e.py **44/44**）
+- 断言定稿：开麦即进岛态、通知出现岛让位贴右侧（岛径=弹窗高/条 84%/radio 播放/dash>0）、
+  **通知结束后岛保留**、**静默 1200ms 整岛收起（弧归零）**、**静默后有声岛重现**、
+  原子驱动环展开、全部既有断言（框宽/手势层/触摸防键盘/联动 check:true/音频全链）保持。
+
+## 2026-11-30 — 🎤 十七轮：回归用户原始设计——电平弹窗常驻为主，岛只在通知期让位（E2E 42/42）
+
+### 用户实测厘清需求（十五轮方向修正）
+- 十五轮把岛升级为「说话期常驻指示器」并**废掉电平弹窗**——用户实测后明确：**电平弹窗没有了**
+  不是期望行为。回归 turn 15 原始设计：**电平弹窗常驻为主（mic-level 骨架+条），通知出现时岛让位
+  （圆球/环+radio+岛内条），通知结束恢复弹窗，关麦全收**。
+- 「闪一下就没了」的原始问题在十四轮已由阈值/保持带修复解决，岛常驻是过度设计。
+
+### 状态机（最终形态）
+```
+开麦 → toast「麦克风已开启」(岛圆球贴右侧让位) → 电平弹窗常驻(条随说话动)
+  ↓ 通知出现 → 岛让位贴通知右侧(环弧+radio+岛内条, 静默包保持带兜住不提前收)
+  ↓ 通知结束 → 恢复电平弹窗
+关麦 → 全收
+```
+
+### 验收（test_mic_phone_e2e.py **42/42**）
+- 断言回归：开麦后电平弹窗常驻、通知出现岛让位（岛径=弹窗高、岛内条 84%、radio 播放、
+  SVG 环 dash>0）、通知结束恢复弹窗、原子驱动环展开、toast 态条驱动、全部既有断言保持。
+
+## 2026-11-30 — 🎤 十六轮：收回后永不重现闭环修复（岛常驻状态机完备化，E2E 45/45）
+
+### 用户反馈「全都没有了」→ 闭环 bug
+- 十五轮状态机的**保持带（0.008~0.015）只维持不重现**：真机 AGC 下轻声说话 rms 大多落在
+  0.008~0.015，岛收回（静默 1200ms）后轻声说话**永远触发不了重现**（展开阈值 0.015 够不着）
+  → 岛没了 = 电平条/弹窗/蓝弧全没了（岛已是唯一说话期指示）。
+
+### 修复
+- **展开阈值 0.015 → 0.008**（真机轻声 rms 即可重现岛）；
+- **保持带下限 0.008 → 0.004** 且**补 display='block'**（收回后轻声也重现岛，圆球态无弧）；
+- **状态三元组完备化**：每个分支完整定义 display/on/dash——静默收回**补 remove('on')**（残留 on
+  会让重现态闪蓝弧）；E2E 保持带断言（0.006 → block 无 on）。
+
+### E2E（45/45）
+- 新增：保持带重现断言；测试稳健性：原子 eval（驱动+读取同帧，消灭假音源包插队竞态）、
+  island 检查前确定性驱动（假音源 beep+静默交替，检查点可能落静默段）、
+  触控板 n=0 假回归确认为偶发（重跑 PASS）。
+
+## 2026-11-30 — 🎤 十五轮：灵动岛升级为「说话期间常驻指示器」（闪一下就没了根治，E2E 44/44）
+
+### 用户反馈「蓝弧闪一下就没了」→ 状态机根因
+- 岛此前只在**通知存活期（1.6s）**显示——通知结束 `micMeterPlace('toast')` 即切回电平弹窗、岛消失；
+  说话时（无通知）岛根本不存在，电平反馈在顶部弹窗条。用户要的是：**有声时蓝弧圆环持续显示，
+  静默不要一直挂圆圈**。
+
+### 状态机重构（岛从「通知附属」升级为「说话期常驻指示器」）
+- **开麦即进岛态**：`micStart` toast 提示后 `micMeterPlace('island')`（岛贴提示 toast 右侧出现）；
+- **有声（rms>0.015）**：岛 display block + 蓝弧 + radio 播放（收回后有声自动重现）；
+- **保持带（0.008~0.015）**：轻声不掉弧（不启动收回计时）；
+- **静默（<0.008）1200ms**：**整岛 display:none**（不只去 .on——「不要一直显示的圆圈」），
+  弧长归零 + radio 归位；
+- **通知出现**：岛贴通知右侧让位（radio/条照常）；**通知结束**：岛**保留**（不再切回电平弹窗）；
+- **关麦**：`place('panel')` 岛消失 + meter 回宿主（原有）。
+
+### 验收（test_mic_phone_e2e.py **44/44**）
+- 新增/改写：开麦即进岛态、通知结束后岛保留（不再切回电平弹窗）、
+  **静默 1200ms 整岛收起（先停采集流再喂静默包——假音源持续有声会 clearTimeout 干扰验证）**、
+  **静默后有声岛重现**、岛径=弹窗高、岛内条 84%、radio 挂载+播放、全部既有断言保持。
+
+## 2026-11-30 — 🎤 十四轮：环加粗 non-scaling 4px + 白色溢出线根治（岛内 meter 静默隐藏，E2E 41/41）
+
+### 用户真机反馈（v5064 截图）→ 双真凶
+1. **「白色线条」真凶**：静默态岛内电平条（`#micMeterWrap` 基础 width:120px 灰槽）**从 33px 岛内
+   溢出横穿**（岛无 overflow 裁剪）——117px 白线 = 120px 槽 ✓ 位置 ✓ 颜色 ✓。
+   修复：岛内 meter **常驻 absolute 定位**（left/right 8%）+ **静默态 display:none**（有声 .on 才显示）。
+2. **环太细**：SVG `stroke-width:4` 是 **viewBox 单位**（岛 33px / viewBox 100 → 实际 1.32px）。
+   修复：两 circle 加 **`vector-effect="non-scaling-stroke"`** —— stroke 固定真实 4px
+   （=电平条高度），蓝弧同步加粗；dasharray 周长单位不变（289）。
+
+### 验收（test_mic_phone_e2e.py **41/41**）
+- 新增：环粗细 computed strokeWidth===4px（non-scaling 实证）、静默态岛内条隐藏
+  （确定性：摘 .on 查 display 再恢复）、既有 39 项全保持。
+
+## 2026-11-30 — 🎤 十三轮：conic → SVG 描边环（真机伪影线根治）+ 直径=弹窗高（E2E 39/39）
+
+### 用户真机反馈三点 → 根因与修复
+1. **直径再缩**：×1.3 → **×1.0（直径=弹窗高 33px，真机）**——与电平弹窗完全同高。
+2. **「线条卡在那里」真凶**：conic-gradient 扇形弧在 **Edge Android 的渲染伪影**（弧长过渡时扇形
+   接缝扫描线，且「实心饼」形态本就不是用户要的环）。
+3. **外框改真圆环**：conic 填充整体废弃 → **SVG 描边环**（`<circle>` stroke-dasharray 驱动弧长，
+   `r=46 viewBox100`、`rotate(-90)` 12 点起笔、粗细 4px = 电平条高度）：灰白轨道环（其余弧）
+   + 蓝色进度弧（音量），灵敏度（×800/0.015/滞回）不动；**顺带删除 @property --lv 注册**
+   （SVG dasharray 直接 setAttribute，无渐变过渡兼容问题）。
+
+### E2E（39/39）
+- 断言更新：岛径=弹窗高（×1.0）、SVG 环存在+有声 dasharray>0（70.9↔100 动态）、
+  假音源自然采样弧长跳动实证、radio 挂载+播放、全部既有断言保持。
+- 截图实证：弹窗右侧小圆 = 蓝弧 + 灰轨道 + radio 图标，真圆环形态。
+
+## 2026-11-30 — 🎤 十二轮：灵动岛直径修正（方案A：弹窗高×1.3，真机巨球压屏修复，E2E 38/38）
+
+### 用户真机反馈「变这么大」→ 检查结论
+- v4051 截图实证：直径=弹窗宽（127px）的字面执行在真机上 = 巨球压 header、遮挡主题按钮、
+  **溢出屏幕右缘被裁切**（left 265 + 127 = 392 > 屏宽 360）、垂直溢出 header——尺寸约束本身不合理。
+
+### 修复（方案 A，用户确认）
+- 岛直径 = **弹窗高 × 1.3**（同构取值，真机 ≈43px / headless 35px）——与电平弹窗比例协调的大圆球，
+  贴弹窗右侧不遮挡不溢出；radio 图标、岛内电平条、弧长环、灵敏度全部保持。
+- E2E 新增断言：岛直径=弹窗高×1.3（±2px）、**岛不溢出视口**（right ≤ innerWidth）；38/38 全过。
+- 截图实证：弹窗右侧 35px 蓝弧圆球 + radio 图标 + 版本徽标 v4379，布局协调。
+
+## 2026-11-30 — 🎤 十一轮：灵动岛四约束落地（直径同构=弹窗宽/岛内条贴合内缘/radio 动画/灵敏度不动，E2E 37/37）
+
+### useanimations 引入分析
+- **不用 CDN/运行时库**（其底层就是 lottie-web，项目已 vendor `lottie.min.js`）；官网 JSON 直链
+  `useanimations.com/icons/<id>.json`，`radio` 3.6KB（30fps/40帧/3层/32×32）→ 下载为
+  `static/anims/radio.json`，现有 `recolorLottie` 染色 + `loadAnimation` 驱动，**零新依赖**。
+
+### 四约束实现
+1. **岛直径 = 文案弹窗宽（同构取值）**：`placeIslandByToast()` 读 toast rect 宽赋岛宽高
+   （双 rAF 等通知 icon 异步挂载后的稳定布局，防抓到 74px 中间态）；
+2. **岛内电平条宽 = 直径−16%（贴合内缘）**：横贯圆心下方 62% 处；**修复**：岛态 meter 曾被
+   `display:'none'`（旧设计岛内只用弧长）→ 改显示；
+3. **灵敏度不动**：`micMeterShow` ×800/阈值 0.015/滞回 800ms 零改动；
+4. **radio 动画**：岛内 `#micIslandIcon`（42% 直径，top 28%），懒挂载（首次让位时 fetch+染色+load），
+   **有声 `play()` 循环 / 静默 800ms `goToAndStop(0)`**，关麦归位；lottie 缺失/404 静默降级（纯 ring）。
+
+### E2E（37/37）
+- 新增：岛直径同构=通知弹窗宽（94=94）、岛内条宽=直径×0.84±3、radio 挂载（typeof=object）
+  与播放（isPaused=false）、岛贴弹窗右侧容差修正（岛 94 半径 vs toast 半高 → top 差容差 40）。
+- 测试顺序重构：岛态检查全部前置到通知 1.6s 存活窗口内（过期岛已收起，此前岛径=0 即此因）。
+- 截图实证：大圆 + 蓝色扇形弧长 + 横贯电平条 + radio 图标。
+
+## 2026-11-30 — 🎤 十轮：电平弹窗结构化等宽（跨字体根治）——E2E 33/33
+
+### 用户反馈「还是太宽」→ 第一性诊断
+- 同会话实测：文案弹窗(headless)=94px、电平弹窗=129px（meter 硬编码 103 是按真机文案 127−24 推的，
+  **headless 与真机中文字体宽度不同，任何硬编码常量都无法同时对齐两边**）。
+- **根治方案：结构对齐**——电平态 `.mic-level` 复用文案弹窗布局骨架：
+  - 图标 `visibility:hidden` 占 14px、文字 `#toastT` 填「麦克风已开启」`visibility:hidden` 占 72px
+    （占位贡献宽度但不可见）；
+  - 电平条**绝对定位** `left:18px; right:18px` 填满胶囊内部（不参与 flex 流）。
+- 结果：电平弹窗与文案弹窗**共用同一套流内容**（图标+gap+文字+padding）→ **任意设备/字体下像素级同宽**
+  （真机 ≈127、headless ≈118，各自与本地文案弹窗一致）。
+- 解剖实证：children=[icon14 static, toastT72 static-hidden, meter80 absolute]，宽度=14+6+72+24=116~118 ✓。
+- 截图实证：完整胶囊 + 蓝条填充（85% 驱动值），形态与文案弹窗一致。
+
+### E2E 断言修正（测量基准教训）
+- 此前「文案版 94」基准量的是**无图标变体**（icon display:none）——真实开麦 toast 带 icon(14px)=116~118；
+  94 与 118 的「差 24」是基准错位，非布局 bug。改用**结构同构断言**：
+  弹窗宽 = icon宽 + gap + 占位文字宽 + padding（±3px），完全确定性、不依赖 icon class 把戏。
+
+## 2026-11-30 — 🎤 九轮：真机截图量尺寸修正（弹窗 127 精确等宽/岛恒 33px/触摸防键盘/版本徽标/自更新兜底，E2E 34/34）
+
+### 方法论修正（用户连续四轮反馈的老问题）
+- **事实源切换**：以用户真机截图（DPR 3，Edge Android）量出精确 CSS 尺寸替代 headless 校准
+  ——文案弹窗真机 **127×33**（headless 仅 94，中文渲染差异），此前每轮尺寸都错位。
+- **版本同步**：用户页面卡旧版导致「修了没效果」——**header 复用空置的 #verTag 显示版本尾号**
+  （`vXXXX`），用户截图即自证页面新旧。
+
+### 修复逐条（对应真机截图量出的数据）
+1. **电平条 62 → 103px**：填满 127px 弹窗**零空旷**（上轮缩到 62 是方向错误——140 版超长 37px
+   应缩到 103 而非 62；电平弹窗渲染 129px≈文案 127 精确对齐）。
+2. **灵动岛恒定 33px**（=电平弹窗高）：圆球/圆环只变弧长不缩放（删 `.on` 两态尺寸）。
+3. **点 🎤 弹手机键盘**：真机特有机制——按钮叠在输入框内、**手指触摸面大于按钮，偏移 1-2mm
+   落到 textarea → focus → 键盘弹**（headless 鼠标精准点中心复现不了）。修复：
+   `::before` 热区外扩 8px + `pointerdown` 捕获段 preventDefault（阻止触摸焦点转移）+
+   `pointerup` 直接触发开关。E2E 真实点击断言 activeElement=BODY ✓。
+4. **自更新兜底**：连续 3 个周期被「打字中延迟」卡住 → 强制版本检查+刷新。
+5. **电平弹窗 flex 清理**：隐藏图标/文案 span（不占 flex 位），弹窗宽=meter+padding 精确 127。
+
+### 验收（test_mic_phone_e2e.py **34/34**）
+- 更新：电平弹窗宽=meter+24±4（129≈127）、meter=103、岛恒 33px、verTag 徽标、
+  点麦克风不聚焦输入框（真实鼠标点击）、联动 check:true、音频全链 32 包 0 失败。
+
+## 2026-11-30 — 🎤 八轮：E2E 截图测试揪出「电平条不可见」真凶（#micMeter CSS 丢失）+ 圆环 inherits 修复（E2E 33/33）
+
+### 测试方法升级（按用户要求「先测试找出问题再修改」）
+- E2E 新增 **CDP 截图取证**：电平弹窗态 / 灵动岛态 / 手动满电平各截一张（支持 clip+scale 放大），
+  渲染问题从「脑推」变「看图」。
+
+### 截图揪出的两个真凶
+1. **`#micMeter` 的 CSS 规则整条丢失**（历次编辑残骸）——进度元素无 height/无 background →
+   **透明不可见**：这就是「电平条有声音没反应/看不到进度」的最终真凶（增益/阈值都是次要因素）。
+   补回 `#micMeter { height:100%; background:var(--acc); transition:width .12s }` + 槽对比度提升；
+   截图实证蓝色条渲染（85% 假音源实时驱动值）。
+2. **`@property --lv { inherits:false }`** —— --lv 设在 #micIsland 父元素上，子元素 Ring **不继承** →
+   Ring 的 conic 永远 initial 0% → **圆环全灰无蓝弧**。改 `inherits:true`；截图实证 32px 蓝环
+   （满弧 + 深色内芯）贴通知胶囊右侧，灵动岛形态完整。
+
+### 同时
+- 灵动岛展开态截图定位确认贴弹窗右缘 ✓；电平弹窗 62px 条 = 94px 弹窗与文案版等宽（数值+截图双证）。
+
+### 验收（33/33）
+- 全部既有断言保持 + 截图取证流程并入 e2e（回归时可直接看图）。
+
+## 2026-11-30 — 🎤 七轮：电平弹窗实测校准（94px 等宽）+ 增益映射 ×800 + 圆环 32px/过渡（E2E 33/33）
+
+### 用户实测三点 → 实测数据驱动修复
+1. **电平弹窗太大**：E2E 实测「文案弹窗=94px / 电平弹窗=132px」（headless 字体下「麦克风已开启」
+   渲染仅 42px 文本宽，此前按 72px 估算的 meter 100px 偏大）。**meter 100 → 62px**，
+   电平弹窗渲染 **94px = 文案弹窗精确等宽**（高度对齐 margin 9px 保留，28~36px 校验过）。
+2. **电平条有声不动（toast 态）**：映射系数 `rms×320` 太小——AGC 下轻声说话 rms 0.01~0.03
+   → 条宽仅 3~10%，肉眼不可见。**增益 ×320 → ×800**（toast 条与灵动岛弧长同源统一）：
+   轻声 0.02→16%、语音 0.05→40%、0.1→80%，底噪 0.005→4% 微动。
+3. **圆环匹配弹窗大小 + 过渡动画**：直径 40 → **32px（=电平弹窗高）**；弧长平滑过渡用
+   **`@property --lv { syntax:'<percentage>' }` 注册**（注册后 conic 色标位置可参与 transition，
+   Chromium/Safari 现代版支持）——`#micIslandRing` 加 `transition: --lv .15s`，弧长变化不再跳变。
+
+### 验收（test_mic_phone_e2e.py **33/33**）
+- 新增/更新断言：弹窗宽度对齐（文案版=电平版=94，±16px 容差）、toast 态电平条驱动
+  （micMeterShow(0.05) → width 40%）、island 展开态 lv 值（假音源 100%）、既有 30 项全保持
+  （框宽/手势层/联动 check:true/音频全链 32 包 0 失败/高度防回归）。
+
+## 2026-11-30 — 🎤 六轮：电平弹窗等尺寸 + 岛贴弹窗右缘 + 弧长归零 + 点麦克风不弹键盘实锤 + 自更新兜底（E2E 31/31）
+
+### 用户反馈逐条
+1. **电平弹窗太长**：条 140px → **100px + 上下 margin 9px**——弹窗长宽高与「麦克风已开启」文案弹窗一致
+   （文案版高=图标22+padding10=32px；电平版=4+18=22px 内容 → 同高；宽 100+24=124 ≈ 文案版 124 ✓）。
+2. **圆环 bug**：`.on` 时 background 玻璃↔conic 硬切不可过渡（闪烁源）+ 收回时 --lv 残留旧弧长
+   （再展开先跳旧值）。**重构**：圆环独立成 `#micIslandRing` 内层元素（opacity 0/1 过渡），
+   `.on` 只切 opacity+尺寸；**收回时 --lv 归零**。
+3. **有声音不显示进度**：上轮真根因是 micMeterShow 重复定义覆盖（已修）——本轮自然采样再证：
+   假音源 beep 段 `.on=true lv=47%`、静默段 `false/0%` 状态机闭环；展开阈值维持 0.015。
+4. **点麦克风弹手机键盘 → 实锤排查**：E2E 用 CDP 真实鼠标点击 🎤（非 programmatic click），
+   点前点后 `activeElement` 均为 BODY——**输入框从未持焦点，键盘弹出路径不存在**；
+   防御性加 `tabindex="-1"`（按钮永不持焦点）。
+5. **输入框还会变长 → 页面版本机制问题**：自更新轮询有「打字中延迟刷新」规则，连续打字会一直推迟；
+   **加兜底：连续 3 个周期被延迟后强制做一次版本检查并刷新**。
+
+### 排障留档
+- E2E「pad 点按 n=0」假回归：诊断 print 里的 eval_js（call→recv）在 drain 前消费掉了 Network 事件流
+  —— 证据被自己的诊断工具吃掉；改「先抓事件后诊断」顺序，pad 点按 body `{"click":"left","check":true}` 实证。
+- 任务日志 edit 连续覆盖旧段落 4 次（old_string 选段落标题的惯性错误）——已逐次补回。
+
+### 验收（test_mic_phone_e2e.py **31/31**）
+- 新增：点麦克风焦点断言（after=BODY）、电平弹窗尺寸断言（meter=100px + toast 高 28~36）。
+- 保留：框宽原样、手势层不遮盖、电平弹窗形态、灵动岛让位/贴右缘/展开/恢复/收起、
+  输入框高度防回归、联动 check:true、音频全链 31 包 0 失败。
+
+## 2026-11-30 — 🎤 五轮：灵动岛贴弹窗右缘 + 有声无反应根因修复（重复定义覆盖，E2E 29/29）
+
+### 用户反馈逐条
+1. **圆圈位置错**：上轮误放屏幕左缘中部；改为 **JS 贴通知弹窗右缘**（`placeIslandByToast()` 读
+   toast rect，`left = toast.right+10px`，垂直居中）——通知出现时电平「右缩」为圆球贴弹窗右侧，
+   圆球（静默）↔ 圆环（有声 conic 弧长=电平）↔ 通知结束恢复电平弹窗。toast() 文案变化后重新贴位。
+2. **有声音没反应 → 真根因：`micMeterShow` 被定义了两次**（toast 区三宿主新版 + mic 区旧版单行实现），
+   **后定义覆盖前定义**——island 分支永不执行，手动喂 rms 都不展开（E2E mode='island' 下 on=False lv='' 实证）。
+   删除 mic 区旧定义即修复。
+3. **展开阈值** 0.03 → **0.02**（真机轻声说话 RMS 可能 0.01~0.03 区间；收回仍为静默 800ms 延迟）。
+4. **电平弹窗等宽**：条宽 72px → **140px**，与「麦克风已开启」文案弹窗视觉等宽。
+
+### 排障留档
+- 三宿主改造时 micMeterShow 旧版残留在 mic 对象区未被删除 → JS 后定义覆盖 → 静默回归；
+  E2E「手动 micMeterShow(0.3) 强制驱动 + mode 打印」一击定位（mode='island' 却不走岛分支 = 函数被覆盖）。
+  此后同类改造完成后应 grep 函数名确认唯一定义。
+
+### 验收（test_mic_phone_e2e.py **29/29**）
+- 新增断言：通知出现时让位（display/meter 位置/文案）、**手动电平驱动展开（.on + --lv>0，确定性）**、
+  **岛贴通知弹窗右侧（island.left ≥ toast.right 且垂直对齐）**、通知结束恢复、既有断言全保持。
+- 自然采样实证：假音源 beep 段展开（on=true lv=8.9%）→ 静默段收回（800ms）→ 状态机真实数据下闭环。
+
+## 2026-11-30 — 🎤 四轮：电平三宿主状态机（顶部弹窗 ↔ 左侧灵动岛）+ mic-on 蓝色（E2E 27/27）
+
+### 用户反馈逐条
+1. **开麦提示与电平反馈分离**：点 🎤 → 普通 toast「麦克风已开启」（1.6s 自动消失，纯文案）；
+   结束后**顶部电平弹窗**出现（常驻、纯 72×4px 电平条、无文案无图标）——toastPin/toastUnpin/toastPinned
+   常驻机制整体废弃。
+2. **有别的弹窗才需要灵动岛式电平指示**：状态机三宿主 `micMeterPlace(mode)`：
+   `toast`（默认：顶部电平弹窗）⇄ `island`（**其他通知 toast 出现时**，电平让位到屏幕左侧
+   灵动岛——圆球 16px 玻璃态，有声（RMS>0.03）展开 40px 圆环 conic-gradient 弧长=电平，
+   静默 800ms 收回圆球）⇄ `panel`（关麦回隐藏宿主）。通知 toast() 自动触发让位，
+   通知 1.6s 结束自动恢复电平弹窗；toast() 加 mic.on 守卫。
+3. **mic-on 红→蓝**：`--acc`（#4f8cff）emoji + 2px 描边。
+4. **输入框不随文字变大**：确认三轮已撤 fitText、52px 固定——E2E 加防回归断言
+   （塞 400 字符后 offsetHeight 仍=52）。
+
+### 验收（test_mic_phone_e2e.py **27/27**）
+- 新增断言：mic-on 蓝色（computedStyle=rgb(79,140,255)）、电平弹窗形态（show+纯条+空文案）、
+  灵动岛隐藏、**通知出现让位（island display block + meter 移入 + toast 文案=通知）**、
+  **通知结束恢复（电平弹窗回来 + island 收起）**、关麦全收、输入框高度防回归。
+
+## 2026-11-30 — 联动修复二轮：旧键坏档切割（kzq_kb_link_v2，E2E 24/24）
+
+### 用户实测反馈：刷新后触控板点按仍不弹键盘
+- server.log 复查：用户 02:04-02:07 的点按依旧全 `check=False`（而 E2E 触发的判定
+  `click_check label='发消息或创建任务...'` 正常 —— 服务端判定在用户机器上无问题）。
+- **二重根因**：修复前旧版页面每次加载都无条件执行
+  `localStorage.setItem('kzq_kb_link', kbLink?'1':'0')` —— 用户手机上已被写成 **'0'（false 态坏档）**；
+  一轮修复的「显式关才关」读到坏档 '0'，**"尊重"了 bug 写入的值 → 修复无效**。
+
+### 修复
+- **键名升级 `kzq_kb_link_v2`**，与旧坏档彻底切割：新键空白 = 默认开；显式关才存 '0'。
+- 读/写两处同步（初始化 + applyKbLink），开关 UI 不变。
+
+### 验收（24/24）
+- 新增断言：`kbLink===true`（无档默认开）+ `localStorage kzq_kb_link_v2 === '1'`（开关档正确写入）；
+  触控板点按 `check:true` 链路断言保持通过。
+
+### 用户操作
+- 手机刷新页面即可（服务端无改动）；触控板点按电脑输入框 → 手机键盘恢复弹出。
+
+## 2026-11-30 — 回归修复：触控板点按不再弹键盘（kbLink origin 迁移丢档，E2E 23/23）
+
+### 根因（server.log 实证）
+- 用户实测：触控板点按输入框手机端不弹键盘。日志中最近全部点按均为 **`check=False`** ——
+  `need_check = kbLink && !gesture.two && !dragMode` 在**第一道条件**就被挡住，联动判定根本没发出。
+- **kbLink 存 localStorage（kzq_kb_link），按 origin 隔离**：语音功能要求 https 后，
+  手机页面 origin 从 `http://IP:9721` 变为 `https://IP:9722`，**旧 origin 存的「联动开」设置不会跟过来**，
+  新 origin 空白 → `=== '1'` 判 false → 链路首条件挂。手势判定（gesture.quick/two/dragMode）、
+  服务端判定、本轮 UI 改动均无回归（grep/日志逐项排除）。
+
+### 修复
+- **联动开关语义改为「显式关才关」**：`localStorage.getItem('kzq_kb_link') !== '0'` ——
+  origin 迁移/换机/清缓存后默认恢复开启，只有用户显式关过（存 '0'）才保持关闭。
+  开关 UI（更多面板第 2 页 ⌨ 点按联动）行为不变。
+
+### 验收（test_mic_phone_e2e.py 新增 3 项，共 **23/23**）
+- 新 profile（无 localStorage 档 = 用户回归场景）：`kbLink===true` ✓；
+  **CDP `Input.dispatchMouseEvent` 模拟真实触控板快速点按 #pad 中心**（位移 0/间隔 50ms → quick 手势）→
+  Network 层抓到 `/api/mouse` 请求 body 含 `"check":true` —— 联动链路从手势到请求全段恢复。
+  （DRYRUN 下电脑端只打日志，不真点击。）
+
+## 2026-11-30 — 🎤 三轮微调：框宽恢复原样 + 电平条集成顶部弹窗 + 文案精简（E2E 20/20）
+
+### 用户反馈逐条
+1. **「输入框变宽了」**：上轮 textarea 从 `width:100%`（border-box，占位=屏宽-24px）改为 `flex:1`
+   与 36px 圆钮共享一行（占位=屏宽-68px），框宽机制与右缘位置全变。**恢复**：textarea 回
+   `width:100%; height:52px` 原样（框宽与最初版本像素级一致），**🎤 改绝对定位叠放在框内右缘**
+   （right:18px top:18px，聊天应用通用样式，不占布局宽），textarea `padding-right:54px` 供文字避让。
+2. **电平反馈集成顶部通知弹窗 + 不要太大**：开麦时 `toastPin()` 让顶部玻璃弹窗**常驻**，
+   电平条（72×4px 迷你尺寸）`appendChild` 移入弹窗与文案并排；关麦 `toastUnpin()` 把电平条搬回
+   隐藏宿主 #micPanel、弹窗恢复普通 1.6s 行为；toast() 加 `toastPinned` 守卫（常驻期间不自动隐藏，
+   期间其他 toast 仍可临时顶替显示）。输入框下方的电平面板不再出现。
+3. **文案精简**：「麦克风已开启，电脑端在收音」→ **「麦克风已开启」**（常驻弹窗标题）。
+4. 手势层 padOv 挂回 #keys（left:12 right:66 top:10），继续避开圆钮（钮左缘距容器右 66px）——
+   elementFromPoint 断言实证 🎤 不被吞。
+
+### 验收
+- `test_mic_phone_e2e.py` **20/20**：框宽恢复断言（textarea 宽 > 屏宽-60 且按钮叠于框内右缘）、
+  初始电平条不在弹窗、手势层不遮盖、常驻弹窗文案/电平条、全链 29 包 0 失败、关闭后撤回。
+
+## 2026-11-30 — 🎤 圆钮定型 + 手势层遮盖修复 + 输入框恢复原样（E2E 19/19）
+
+### 用户反馈四项逐条
+1. **「点击会识别成点击输入框」→ 真根因修复**：空框手势层 padOv（absolute 全宽 52px z-index:2）
+   在 textarea 包进 #inputRow 后正好盖住右侧 🎤 —— 点麦克风 = 点手势层 =
+   touchend「没滑动=点按」→ textEl.focus() → 弹手机键盘 + 电脑端聚焦输入框。
+   **修复**：padOv 父级从 #keys 改挂 #inputRow，`right:44px` 避开圆钮（gap8+钮36），
+   手势层对 textarea 的空框滑动/点按弹键盘功能不变。E2E 加 `elementFromPoint` 断言实证按钮可命中。
+2. **输入框恢复原样**：撤掉上轮自适应高度（max-height/fitText 及 5 个挂点/overflow-y 显式设置），
+   恢复固定 52px；**保留 `::-webkit-scrollbar{display:none}`**（长文溢出无滚动条视觉，
+   内部滚动能力保留——光标定位需要）。
+3. **麦克风按钮小圆钮**：52px 方钮 → **36px 圆形**（border-radius:50%，emoji 16px），
+   inputRow `align-items:center` 垂直居中；mic-on 红描边保留。
+4. **删文字说明**：micStat 状态行整行删除，micPanel 只剩电平条（采集时显示/关闭隐藏，
+   平时不可见）；`micStatUpdate`/2 秒 `/mic_status` 轮询/mic=1 URL 参数全部移除（错误提示走 toast）。
+   server qr 链接同步清理 &mic=1。
+
+### 排障留档
+- 删 micStatUpdate 时漏删 micFlush then/catch 内 2 处调用 → then 回调 ReferenceError →
+  catch 里再抛 → 发送链永久 rejected（sent=1 后全部丢弃）。E2E lastErr 诊断一击定位，清残留修复。
+
+### 验收
+- `test_mic_phone_e2e.py` **19/19**：🎤 在 #inputRow 内、初始电平条隐藏、**手势层不遮盖**
+  （elementFromPoint）、mic-on 点亮/熄灭、电平条采集显隐、全链 26 包 0 失败、关闭后不再增长。
+
+## 2026-11-30 — 🎤 移到输入框右侧 + 输入框自适应高度（滚动条根因修复）· CABLE 真机闭环确认
+
+### 真机闭环数据（用户确认「可以了」后实测）
+- `/mic_status.cable`: enabled=true、device="CABLE Input (VB-Audio Virtual Cable)"、
+  **written_frames=717 万帧（≈149 秒音频）、dropped=0、err=""**；
+  **重采样自动工作**（手机流 48000Hz → CABLE 默认 44100Hz 线性转换）；sessions=4、链路 0 丢包。
+
+### UI 调整（用户反馈：麦克风入口不要在按钮行中间/更多面板里）
+- **🎤 移到输入框右侧**：输入区改为 `#inputRow` flex 行（textarea flex:1 + 🎤 52px 方钮同圆角），
+  「更多」面板里的麦克风区块整段删除（按钮/电平条/状态行全部迁出）；
+- **电平条 + 状态行挪进输入区**：采集时显示（🎤 开关联动显隐）——顺带修一个隐藏 bug：
+  原 micPanel 从未被任何代码设为可见，电平表用户根本看不到；
+- `mic=1` 新语义：打开页面即显示输入区的电平/状态面板（提示 🎤 位置），不再展开更多面板。
+
+### 滚动条根因分析与修复（用户问：输入框右侧为什么有滚动条）
+- **原因**：`#textInput` 固定 `height:52px`（约 2 行）+ textarea 默认 `overflow:auto`——
+  实时上屏协议把电脑输入框**全文预填**进手机框，长文本一溢出就出竖滚动条。
+- **修复**：**自适应高度** `fitText()`（height=scrollHeight，52~160px 封顶，input 事件 + 读回预填/
+  回车清空/resetMirror/退格四处程序赋值点全部挂钩）+ `::-webkit-scrollbar` 隐藏（封顶后仍可手势滚动，
+  无滚动条视觉）。触控板区 `flex:1` 自动让位，`min-height:180px` 保底。
+
+### 验收
+- `test_mic_phone_e2e.py` **16/16**（🎤 在 #inputRow 内、mic=1 显示面板、mic-on 点亮/熄灭、全链 28 包 0 失败）。
+
+## 2026-11-30 — start.bat 中文化 + 修复两个致命 bug（服务没起来/安装器找不到）
+
+### 用户实机反馈 → 修复
+1. **`'""' 不是内部或外部命令`，服务根本没启动**：UTF-8 编码 bat 里的中文 rem 注释 + 括号嵌套块被
+   cmd(GBK 代码页) 解析污染，`%PY%` 展开为空。**重写**：全 goto 结构（零括号嵌套）、`set` 全部顶层单行、
+   **文件以 GBK(cp936) 编码生成**（python 生成器写 bytes），cmd 原生兼容零乱码。
+2. **`vb-cable\VBCABLE_Setup_x64.exe not found`**：Pack46 当时下载在 `D:\AI-agent\KZQ\vb-cable\`（KZQ 根），
+   而 start.bat 找 `pc-remote\vb-cable\` —— **路径错位**。已把 `vb-cable\`（含 zip + 解压产物）移入
+   `pc-remote\vb-cable\`，检测分支现能找到安装器。
+3. **全中文提示**：`[KZQ] 未检测到 VB-CABLE 虚拟声卡…点「是」…Install Driver…重启电脑`、
+   `是否现在安装 VB-CABLE? [Y/N]`、`服务启动中 —— 手机扫二维码，点一下麦克风按钮即可说话` 等。
+
+### 验证
+- cmd 原生跑 GBK 验证副本：`PY=.venv\Scripts\python.exe` ✓、未装设备 → 走安装分支 ✓、
+  中文经 GBK 输出到 cmd 控制台正常（pwsh 宿主捕获显示乱码属宿主解码差异，用户双击无感）。
+
+### 流程（最终）
+双击 start.bat → 中文提示选 Y → UAC「是」→ Install Driver → 重启 → 再双击 start.bat → 扫码 → 🎤 → 出声。
+
+## 2026-11-30 — 手机当麦克风 · 便捷化二期：start.bat 一体化（检测/安装集成，砍掉多余入口）
+
+### 变更
+- **start.bat 集成 VB-CABLE 检测**：启动前置 PowerShell 检测（`Win32_SoundDevice` 是否有激活的
+  VB-Audio 设备，驱动装完且重启后才出现）→ 未装则就地询问「Install now? [Y/N]」→ Y 弹 UAC 安装器
+  （Install Driver → 重启）→ N 直接跑服务（仅手机麦克风功能不可用，其余不受影响）。
+  检测命令用 `Where-Object Name -like` 简化语法避开 `$_`，cmd/pwsh 宿主行为一致；
+  已在 cmd 原生环境验证分支走向（本机无设备 → INSTALL_NEEDED ✓）。
+- **删除 `install-vbcable.bat` / `install-autostart.bat` / `remove-autostart.bat`**（用户反馈：
+  不要多入口、不要后台自启——VB-CABLE 安装跟随 start.bat，麦克风写端本就跟随服务启动）。
+- CABLE 写端跟随 start.bat 启动即启动（server 启动即常开），无需任何额外操作。
+
+### 用户流程（最终形态）
+1. 双击 start.bat →（首次）询问装 VB-CABLE → UAC 是 → Install Driver → 重启一次（驱动硬约束）
+2. 之后每次：双击 start.bat → 扫码 → 点 🎤 → 出声。PC 侧零额外操作。
+
+## 2026-11-30 — 手机当麦克风 · 便捷化：主界面 🎤 一键直达 + mic=1 扫码直达 + 自启/一键装 CABLE
+
+### 动机
+「打开 start.bat 就直接用」：压缩手机端操作（进菜单→翻页→找按钮 3 步 → **扫码后点 1 下 🎤**）。
+
+### 变更（static/index.html / server.py）
+- **主界面按钮行新增常驻 🎤 快捷按钮**（`#btnMicQuick`，与更多面板按钮共用 `micToggle` 开关，
+  开启时红色描边标识）；**二维码 URL 默认带 `&mic=1`**：手机打开页面自动展开「更多」面板并翻到
+  麦克风页，点一下「开启麦克风」即出声（授权手势仍需一次点击——移动浏览器硬约束）。
+- 开启/关闭状态双按钮联动（mic-on class 同步）。
+
+### 新增一键脚本（pc-remote 根目录）
+- **`install-autostart.bat`**：开机自启（登录时最小化窗口运行 start.bat，快捷方式写入 shell:startup）；
+  **`remove-autostart.bat`** 移除。
+- **`install-vbcable.bat`**：一键自提权运行 `vb-cable\VBCABLE_Setup_x64.exe`（Pack46 已就位），
+  装 Driver → 重启 → 应用选「CABLE Output」当麦克风。
+
+### 排障留档
+- mic=1 首版插在脚本早期 demo 段，`setInputLock(true)` 引用 1095 行才定义的 `const textEl` →
+  **TDZ ReferenceError 整个主脚本死亡**（demo=sheet 只加 class 不调 setInputLock 所以从未触发）。
+  移到脚本末尾执行修复；新增 `tests/_extract_inline.py` 提取内联 script 供 `node --check` 语法门禁。
+
+### 验收
+- `test_mic_phone_e2e.py` **16/16**：mic=1 自动展开面板断言 + 主界面 🎤 按钮开启全链（29 包/0 失败）+
+  面板内按钮关闭互通；端点 36/36 与 CABLE TEST 17/17 此前已过。
+
+## 2026-11-30 — 手机当麦克风 · 第三步：CABLE 写端（VB-CABLE 接线，TEST 全链验收 17/17）
+
+### 新增
+- **`cable_writer.py`（新模块）**：MicHub → 虚拟声卡「CABLE Input」写端，应用选「CABLE Output」即把手机当系统麦克风。
+  - consumer 只入队（快进快出，MicHub 持锁约束），**独立写线程**做阻塞 write + 线性重采样 + mono→stereo；
+  - **断流静音垫片**：无包时持续写 200ms 静音帧，CABLE 保持活动，应用不掉麦；
+  - 采样率匹配：按 CABLE Input 默认采样率开流，手机流 sr 不同自动线性重采样（48k 真机实测一致，零转换）；
+  - 设备自动发现（名字含 "CABLE Input"，`KZQ_MIC_CABLE_DEV` 可覆盖）；`KZQ_MIC_CABLE=0` 关闭；
+  - **`KZQ_MIC_CABLE_TEST=1/<路径>`**：不开真实设备，重采样后落盘 wav（复用 `WavDump`）——无 VB-CABLE 也能全链验收；
+  - 未装 VB-CABLE 时 `start()` 返回 False 优雅禁用（日志提示），其余功能零影响。
+- `mic_hub.py`：consumer 回调改为 `fn(payload, sr)`；`_WavDump` 转正为公开 `WavDump` 供复用。
+- `server.py`：`CABLE_WRITER` 接线（启动即常开）；`/mic_status` 增加 `cable` 字段
+  （enabled/device/dev_sr/src_sr/queue/written_frames/silence_frames/dropped/err）。
+- `requirements.txt` 加 `sounddevice>=0.5`、`numpy>=1.26`（venv 已装 0.5.6 / 2.5.5）。
+- 真机状态：手机持续采集 48kHz/200ms 包，链路 0 丢包 0 补静音 0 跳变（`/mic_status` 10 秒观察 5 包/s 精准稳定）。
+
+### 验收（tests/test_mic_cable.py，17 项全过）
+- 场景 A（无 VB-CABLE，本机现状）：写端优雅禁用、`/mic_status` 无 cable 键、日志有安装提示、采集/端点照常（7 项）。
+- 场景 B（TEST 落盘）：写端启用 → 10 包正弦全链 → written_frames ≥ 发送帧数、队列消化、静音垫片工作、
+  wav 48000Hz/mono/帧数对账、**分块最大 RMS>5000（正弦真实落盘）**（10 项）。
+- 回归：`test_mic_endpoint.py` 36/36、`test_mic_phone_e2e.py` 14/14。
+
+### 用户待办（真机闭环最后一步）
+- 安装 VB-CABLE：`D:\AI-agent\KZQ\vb-cable\VBCABLE_Setup_x64.exe`（Pack46 已下载解压）→
+  右键**以管理员身份运行** → Install Driver → **重启电脑**。
+- 重启后：启动服务 → 手机点麦克风 → `/mic_status.cable.written_frames` 增长即写入成功；
+  应用（微信/腾讯会议/OBS/豆包输入法等）选 **「CABLE Output (VB-Audio Virtual Cable)」** 为麦克风即可。
+
+## 2026-11-29 — 手机当麦克风 · 第二步：手机端「麦克风」入口 + 采集上行（浏览器 E2E 全过）
+
+### 新增（static/index.html）
+- **「更多功能」弹窗第 2 页新增「麦克风」区块**：`🎤 开启/关闭麦克风` 按钮（同款图标弹窗模式，
+  自制 lottie 图标 `anims/mic.json`，feather 风格描边麦克风，随主题染色）+ 面板（电平条/状态行）。
+- **采集上行链路**：`getUserMedia`(关AEC/开NS+AGC/单声道) → AudioContext → **AudioWorklet(内联 Blob, MicTap)**
+  每 128 帧 postMessage → 主线程攒 ~200ms 转 Int16LE → **串行 fetch 链** POST `/mic_audio?seq&sid&sr`（同源 https 免跨域）。
+  - **保序**：链式 then 串行 POST（HTTP/1.1 并发多连接会乱序）；积压 >4 包丢弃保实时（服务端静音垫片兜底）。
+  - **会话锚定**：每次开启生成 `sid`，服务端见新 sid 重锚水位线（重开采集/刷新页面不死锁）。
+  - **兜底**：无 AudioWorklet（旧 iOS）退 ScriptProcessor；0 增益落水节点保拉流不外放；亮屏锁 Wake Lock；
+    非 https 页面提示用 https 二维码；权限被拒 toast 引导；每 2s 轮询 `/mic_status` 显示电脑端收包/补静音/重置。
+  - 关闭即停轨/关上下文/释放亮屏锁，`/mic_status` 验证停止后不再增长。
+
+### 服务端配套（mic_hub.py / server.py）
+- `MicHub.push` 增加 `sid` 会话锚定：新 sid 直接重锚 `expected`（不补静音不判迟到），`sessions` 计数入 status。
+- `/mic_audio` 透传 `sid`（截 64 字符）。
+
+### 验收
+- **`tests/test_mic_phone_e2e.py`（新，14 项全过）**：headless Edge/Chrome + `--use-fake-device-for-media-stream`
+  + `--ignore-certificate-errors` 走真实页面：按钮存在 → 点击开启 → 假音源经 AudioWorklet 攒包上行 →
+  **CDP Network 域实证 mic_audio 请求发出（1s 窗口 29 包/0 失败）** → `/mic_status` 收包/会话/无迟到跳变 →
+  点击关闭 → mic.on=false → 关闭后不再增长。手机端真实链路端到端闭环。
+- `tests/test_mic_endpoint.py` 回归 36/36（含 sid 锚定 4 项）。
+
+### 排障记录（留档）
+- 首轮 E2E「sent=0/挂起」定位链：SSL 证书(测试端 urllib 未关校验) → 裸 fetch 200/并发 5 连接 200
+  （排除服务端并发）→ CDP Network 域发现 requestWillBeSent=0（请求根本没出 JS 层）→ 最小复现探针
+  `typeof mic.chain.then` 抛 TypeError → **根因：mic 对象字面量漏写 `chain: Promise.resolve()` 字段，
+  `undefined.then` 同步抛异常**（发生在 pending++ 之后、catch 注册之前，故 lastErr 永远为空、pending 卡死）。
+  补上字段即修复。另 `_WavDump`（上一步）使强杀进程也能对账 wav。
+
+### 后续（第三步）
+- PC 端 sounddevice 写 VB-CABLE Input（设备自动发现 + 断流静音垫片）→ 全系统可选「CABLE Output」当麦克风。
+
+## 2026-11-29 — 手机当麦克风 · 第一步：HTTPS 自签名 + /mic_audio 端点
+
+### 新增
+- **`mic_hub.py`（新模块）**：
+  - `MicHub`：手机麦克风 PCM（s16le 单声道）汇聚。TCP 顺序 POST 天然有序不做重排缓冲；
+    seq 缺口 ≤50 包（≈10s@200ms）**补静音帧**保持下游连续，跳变 >50 判定**流重置**（手机端重开采集），
+    迟到包丢弃；带 received/bytes/late_dropped/silence_pkts/jumps/last_seq 统计与 consumer 注册口（二期接 CABLE 写端）。
+  - `_WavDump`：极简 WAV 落盘，**每包实时回写 RIFF/data 长度**——进程被强杀文件也完整
+    （标准库 wave 攒到 close 才定稿，TerminateProcess 下是坏头）。`KZQ_MIC_DUMP=1` 自动命名 / `=路径` 指定。
+  - `ensure_tls`：自签名证书生成/复用（SAN 固含 localhost/127.0.0.1 + 本机全部局域网 IPv4），
+    **IP 变化或临近到期（30 天）自动重签**；cryptography 缺失时返回 None 回退 http-only。
+- **HTTPS 端口（默认 PORT+1=9722，`KZQ_HTTPS_PORT` 可调）**：与 http 口并存；麦克风采集要求安全上下文，
+  **主二维码切 https**（页面含「高级 → 继续访问」提示），http 口保留兼容（页面可用、🎤采集不可用）。`KZQ_HTTPS=0` 关闭。
+- **`POST /mic_audio?t=<token>&seq=<n>&sr=<hz>`**：二进制 body = s16le PCM 分块；token 复用既有校验；
+  单包上限 1MB；seq<0/sr 越界→400，超限→413，无效 token→403（拒收路径先**排空 body 再关连接**，防 TLS RST 客户端收不到响应）。
+- **`GET /mic_status?t=<token>`**：采集状态 JSON（联调观测；二期手机页显示电平/丢包）。
+
+### 变更
+- **Handler 升级 HTTP/1.1 + keep-alive**：麦克风 200ms/包必须复用 TLS 连接；`_send` 均带 Content-Length 可安全升级；
+  token 失败/超限 body 等未读 body 的路径一律 `close_connection=True` 防连接污染。
+- `requirements.txt` 加 `cryptography>=42`；`.gitignore` 加 https_key.pem/https_cert.pem/mic_dump_*.wav。
+- `qr_page`：https 主链 + 证书提示 + http 兼容口小字。
+
+### 验收
+- `tests/test_mic_endpoint.py`（新，**31 项全过**）：起真实 server.py 子进程（独立端口+DRYRUN+落盘），
+  覆盖 https/http 双口、qr 页、TLS keep-alive 复用、token 校验、31 包正弦流（连续/缺口补静音/跳变重置/迟到丢弃/
+  异常包 400/413）、/mic_status 对账（received=39/silence=14/jumps=2/last_seq=400）、
+  现有 /api/ver 与 /api/text 回归、退出后 wav 帧数对账（52 包×9600 帧）与首包正弦 RMS。
+
+### 后续（第二步起）
+- PC 端 sounddevice 写 VB-CABLE Input（设备自动发现 + 断流静音垫片）→ 全系统可选「CABLE Output」当麦克风；
+- 手机端 🎤 麦克风模式页（getUserMedia + AudioWorklet、电平表、亮屏锁、断线重连）。
+
 ## 2026-11-29 — 提交记录（已推送 GitHub czaiy/PocketDeck main）
 
 | 提交 | 说明 |

@@ -4,5 +4,10 @@ pynput>=1.7.6
 qrcode>=7.4
 pillow>=10.0
 uiautomation>=2.0
+# HTTPS 自签名证书(手机麦克风采集要求安全上下文)
+cryptography>=42
+# 手机麦克风→虚拟声卡(CABLE Input 写端) + 重采样
+sounddevice>=0.5
+numpy>=1.26
 # Chromium DevTools Protocol 客户端: 网页语义导航层(CDP DOM)用
 websocket-client>=1.7

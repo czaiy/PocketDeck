@@ -41,6 +41,7 @@ import pyperclip
 from pynput.keyboard import Controller as KbController, Key as KbKey
 
 import site_profiles as SP
+import mic_hub
 from nav_engine import NavEngine
 
 # 多显示器 / 高 DPI：UIA 的 BoundingRectangle 与 Win32 layered 窗口都按物理像素走，
@@ -98,6 +99,37 @@ def log(msg: str) -> None:
             f.write(f"{time.strftime('%m-%d %H:%M:%S')} {msg}\n")
     except Exception:
         pass
+
+
+# ---------------- 手机当麦克风（方案A 第一步）/ HTTPS ----------------
+HTTPS_ON = os.environ.get("KZQ_HTTPS", "1") != "0"          # 麦克风采集要求安全上下文, 默认开 https 口
+HTTPS_PORT = int(os.environ.get("KZQ_HTTPS_PORT", str(PORT + 1)))
+MIC_MAX_BODY = 1 << 20                                       # 单包上限 1MB（200ms@48k单声道s16 才 19200B, 余量极大）
+MIC_HUB = mic_hub.MicHub(log)
+_MIC_DUMP = os.environ.get("KZQ_MIC_DUMP", "")
+if _MIC_DUMP:
+    _dump_path = BASE / f"mic_dump_{time.strftime('%Y%m%d_%H%M%S')}.wav" if _MIC_DUMP == "1" else Path(_MIC_DUMP)
+    MIC_HUB.start_dump(str(_dump_path))
+    log(f"麦克风音频落盘开启: {_dump_path}")
+
+# ---------------- 手机当麦克风（方案A 第三步）: CABLE 写端 ----------------
+# 手机 PCM → 虚拟声卡「CABLE Input」, 应用选「CABLE Output」当麦克风; KZQ_MIC_CABLE=0 关闭
+MIC_CABLE_ON = os.environ.get("KZQ_MIC_CABLE", "1") != "0"
+CABLE_WRITER = None
+if MIC_CABLE_ON:
+    try:
+        import cable_writer
+        _cable_test = os.environ.get("KZQ_MIC_CABLE_TEST", "").strip()
+        _cable_test_wav = (str(BASE / f"cable_test_{time.strftime('%Y%m%d_%H%M%S')}.wav")
+                           if _cable_test in ("1", "true") else _cable_test)   # 也可直接给 .wav 路径
+        CABLE_WRITER = cable_writer.CableWriter(log, os.environ.get("KZQ_MIC_CABLE_DEV", ""), _cable_test_wav)
+        if CABLE_WRITER.start():
+            MIC_HUB.add_consumer("cable", CABLE_WRITER.on_pcm)
+        else:
+            CABLE_WRITER = None   # 未装 VB-CABLE 等: 保持 None, 其余功能不受影响
+    except Exception as _e:
+        log(f"CABLE 写端初始化异常: {type(_e).__name__}: {_e}")
+        CABLE_WRITER = None
 
 
 # ---------------------------------------------------------------- 鼠标 / 键盘
@@ -5269,8 +5301,17 @@ def qr_svg(url: str) -> str:
 
 
 def qr_page() -> str:
-    url = f"http://{local_ip()}:{PORT}/?t={TOKEN}"
+    lan = local_ip()
+    fallback = f"http://{lan}:{PORT}/?t={TOKEN}"
+    if HTTPS_ON:
+        # 麦克风采集要求安全上下文: 主二维码走 https, http 口保留兼容(页面可用, 🎤采集不可用)
+        url = f"https://{lan}:{HTTPS_PORT}/?t={TOKEN}"
+        hint = "<p>首次打开若提示「您的连接不是专用连接」: 点 高级 → 继续访问（自签名证书，麦克风功能必须 https）</p>"
+    else:
+        url = fallback
+        hint = ""
     svg = qr_svg(url) if HAS_QR else ""
+    fallback_html = f'<p style="font-size:13px">兼容口（无麦克风采集）：<code style="font-size:12px">{fallback}</code></p>' if HTTPS_ON else ""
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>KZQ 连接二维码</title>
 <style>body{{background:#0f1115;color:#e8eaf0;font-family:system-ui;display:flex;flex-direction:column;
@@ -5280,12 +5321,15 @@ p{{margin:0;color:#9aa3b5}}</style></head><body>
 <h2>KZQ 手机控制台 · 扫码或输入地址</h2>
 {svg}
 <code>{url}</code>
+{hint}
+{fallback_html}
 <p>手机与电脑连同一 Wi-Fi，用手机浏览器扫码打开</p>
 </body></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "KZQ/1.0"
+    protocol_version = "HTTP/1.1"   # keep-alive: 麦克风每 200ms 一包, 必须复用 TLS 连接; _send 均带 Content-Length, 可安全升级
 
     def log_message(self, fmt, *args):  # 关掉逐条请求日志, 保留动作日志
         pass
@@ -5309,6 +5353,8 @@ class Handler(BaseHTTPRequestHandler):
     def _json_body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > 65536:
+            if length > 65536:
+                self.close_connection = True   # 超限 body 没读, HTTP/1.1 下不能复用连接
             return {}
         return json.loads(self.rfile.read(length).decode("utf-8") or "{}")
 
@@ -5366,6 +5412,27 @@ class Handler(BaseHTTPRequestHandler):
                 })
             body = json.dumps({"ok": True, "items": items}, ensure_ascii=False).encode("utf-8")
             self._send(200, body, "application/json; charset=utf-8")
+        elif path == "/mic_status":
+            # 手机麦克风采集状态（联调观测; 页面显示电平/丢包/CABLE 写端健康度）
+            if not self._check_token():
+                self._send(403, json.dumps({"ok": False, "error": "token"}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+                return
+            _stat = MIC_HUB.status()
+            if CABLE_WRITER is not None:
+                _stat["cable"] = CABLE_WRITER.status()
+            self._send(200, json.dumps(_stat, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        elif path == "/mic-cert":
+            # 本地根 CA 证书下载(手机安装为受信 CA 后地址栏划杠消失; 证书是公钥材料, 无需 token)
+            cert_f = BASE / "https_ca.pem"
+            if HTTPS_ON and cert_f.exists():
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-x509-ca-cert")
+                self.send_header("Content-Disposition", 'attachment; filename="kzk-ca.crt"')
+                self.send_header("Content-Length", str(cert_f.stat().st_size))
+                self.end_headers()
+                self.wfile.write(cert_f.read_bytes())
+            else:
+                self._send(404, b"no https CA cert (KZQ_HTTPS=0 or not generated)", "text/plain; charset=utf-8")
         elif path == "/favicon.ico":
             self._send(204, b"", "text/plain")
         else:
@@ -5374,7 +5441,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlparse(self.path).path
         try:
+            if path == "/mic_audio":
+                self._handle_mic_audio()
+                return
             if not self._check_token():
+                self.close_connection = True   # 未读 body, HTTP/1.1 下连接已"污染", 关闭防串包
                 body = json.dumps({"ok": False, "error": "token 无效, 请重新扫码"}, ensure_ascii=False).encode("utf-8")
                 self._send(403, body, "application/json; charset=utf-8")
                 return
@@ -5392,6 +5463,43 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False).encode("utf-8")
             self._send(500, body, "application/json; charset=utf-8")
 
+    def _drain_body(self, length: int) -> None:
+        """拒收路径先排空声明的 body(硬上限 8MB), 再关连接——否则客户端还在发送就被 RST, 收不到响应。"""
+        remaining = min(length, 8 << 20)
+        try:
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except Exception:
+            pass
+
+    def _handle_mic_audio(self) -> None:
+        """手机麦克风 PCM 分块上传（方案A 第一步）。二进制 body = s16le 单声道 PCM;
+        query: ?t=<token>&seq=<单调递增包序号>&sr=<采样率,默认48000>"""
+        q = parse_qs(urlparse(self.path).query)
+        try:
+            seq = int((q.get("seq") or ["-1"])[0])
+            sr = int((q.get("sr") or ["48000"])[0])
+        except ValueError:
+            seq, sr = -1, -1
+        sid = (q.get("sid") or [""])[0][:64]   # 采集会话 id: 手机端每次开启生成, 新 sid 即重锚水位线
+        length = int(self.headers.get("Content-Length") or 0)
+        bad = (length <= 0 or length > MIC_MAX_BODY or seq < 0
+               or not (mic_hub.MIN_SR <= sr <= mic_hub.MAX_SR))
+        if bad or not self._check_token():
+            self._drain_body(length)
+            self.close_connection = True
+            if bad:
+                self._send(413 if length > MIC_MAX_BODY else 400, b'{"ok":false,"error":"bad packet"}', "application/json; charset=utf-8")
+            else:
+                self._send(403, b'{"ok":false,"error":"token"}', "application/json; charset=utf-8")
+            return
+        payload = self.rfile.read(length)
+        MIC_HUB.push(seq, sr, payload, sid)
+        self._send(200, b'{"ok":true}', "application/json; charset=utf-8")
+
 
 class Server(ThreadingHTTPServer):
     # http.server 默认 allow_reuse_address=1, 在 Windows 上会和残留进程静默双绑定同一端口,
@@ -5400,15 +5508,35 @@ class Server(ThreadingHTTPServer):
 
 
 def main() -> None:
-    url = f"http://{local_ip()}:{PORT}"
+    global HTTPS_ON
+    tls_ctx = None
+    if HTTPS_ON:
+        tls_ctx = mic_hub.ensure_tls(BASE, local_ip(), log)
+        if tls_ctx is None:
+            HTTPS_ON = False   # cryptography 缺失等: 回退 http-only, 页面照常, 🎤采集不可用
+    lan = local_ip()
     log("=" * 52)
     log(f"KZQ PC Remote 启动  port={PORT}  {'DRYRUN 测试模式' if DRY else '实机模式'}")
-    log(f"手机连接: {url}/?t={TOKEN}")
+    if HTTPS_ON:
+        url = f"https://{lan}:{HTTPS_PORT}"
+        log(f"手机连接(麦克风采集必须走 https): {url}/?t={TOKEN}")
+        log(f"http 兼容口(页面可用, 无麦克风): http://{lan}:{PORT}/?t={TOKEN}")
+    else:
+        url = f"http://{lan}:{PORT}"
+        log(f"手机连接: {url}/?t={TOKEN}")
     log(f"二维码页: {url}/qr")
     log("首次运行如弹出 Windows 防火墙提示, 勾选「专用网络」允许")
     log("=" * 52)
     if not NO_BROWSER:
         webbrowser.open(f"{url}/qr")
+    if HTTPS_ON and tls_ctx is not None:
+        try:
+            https_srv = Server(("0.0.0.0", HTTPS_PORT), Handler)
+            https_srv.socket = tls_ctx.wrap_socket(https_srv.socket, server_side=True)
+            threading.Thread(target=https_srv.serve_forever, daemon=True, name="kzq-https").start()
+            log(f"HTTPS 已监听: https://{lan}:{HTTPS_PORT}")
+        except OSError as e:
+            log(f"HTTPS 端口 {HTTPS_PORT} 监听失败({e}), 本次启动仅提供 http 口")
     Server(("0.0.0.0", PORT), Handler).serve_forever()
 
 
