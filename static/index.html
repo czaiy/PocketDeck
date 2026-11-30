@@ -479,11 +479,6 @@ button.danger:active { background:var(--danger-active); }
       <button id="btnKbLink" aria-label="触控板点按联动手机键盘"><span class="emo">⌨ 点按联动</span></button>
     </div>
     <div class="focus-empty" style="margin:0 14px 6px">开启后触控板「点按」时电脑识别落点：是输入框则手机自动弹键盘，非输入框不弹。</div>
-    <h4>https 证书</h4>
-    <div class="grid">
-      <button id="btnCert" aria-label="安装 https 证书消除浏览器不安全提示"><span class="emo">🔒 装证书</span></button>
-    </div>
-    <div class="focus-empty" style="margin:0 14px 6px">消除地址栏「不安全」划杠：点按钮下载证书 → 手机「设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书」选中下载的 kzk-ca.crt → 重启浏览器。一次安装永久有效。</div>
     <h4>输入框聚焦</h4>
     <div class="grid">
       <button id="btnLearn" data-anim="mapPin" aria-label="记录输入框位置"><span class="emo">📍</span> 记录位置</button>
@@ -1463,18 +1458,7 @@ btnKbLink.onclick = () => {
   applyKbLink();
   toast(kbLink ? '联动开：点框弹键盘' : '联动关', 'info');
 };
-// ---- 🔒 装证书: 下载自签 CA 证书, 手机安装后地址栏划杠消失(用户 CA 在 Android Chrome/Edge 中被信任) ----
-$('#btnCert').onclick = () => {
-  if (confirm('安装步骤（一次安装永久有效）:\n\n'
-    + '1. 点「确定」下载证书 kzk-ca.crt\n'
-    + '2. 手机 设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书\n'
-    + '3. 在 Download 里选中 kzk-ca.crt 安装\n'
-    + '4. 完全关闭浏览器后重新打开，地址栏划杠消失\n\n'
-    + '现在开始下载？')) {
-    window.open('/mic-cert?t=' + encodeURIComponent(token));
-    toast('证书下载中，按上面步骤安装', 'info');
-  }
-};
+// 装证书按钮已移除(用户用 flags 方案); /mic-cert 下载端点保留, 手动访问 /mic-cert?t=token 仍可取证书
 // 键盘直删与边界逃逸(预填失败/镜像为岛时, 电脑端还有镜像外的前缀/后缀内容):
 // - 空框退格 / 框首退格: 相对退格删电脑光标前的字(岛外前缀对镜像不可见)
 // - 框首← / 框尾→: 相对方向键走出镜像边界(镜像外为负/超长坐标, 服务端只挪账目)
@@ -1920,6 +1904,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (await mountIcon(el, animName(el))) el.classList.add('has-ico');
   }
   mountConnState();   // 初始「连接中」加载圈
+  // mic-auto: 从 http 口点🎤确认后自动跳转过来——加载即自动开麦(权限弹窗由浏览器弹出, 允许即可)
+  if (location.hash.includes('mic-auto') && mic.on === false) micStart();
 });
 
 // ---- Liquid Glass 折射层 (Tier 2: feDisplacementMap + SDF 贴图, 仅 Chromium backdrop 支持) ----
@@ -2031,7 +2017,13 @@ function micStop(quiet) {
 }
 async function micStart() {
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    toast('麦克风需要 https 页面，请用 https 二维码打开', 'info');
+    // 非安全上下文(http 未加白): confirm 确认后自动切换 https 并开麦(用户确认: 只在使用时才用 https)
+    if (confirm('麦克风需要安全连接(https)。\n\n点「确定」自动切换到安全模式并开启麦克风（浏览器会请求权限，点允许即可）。\n\n取消 = 留在本页（麦克风不可用）。')) {
+      const httpsPort = (parseInt(location.port, 10) || 80) + 1;
+      location.href = 'https://' + location.hostname + ':' + httpsPort + location.pathname + location.search + '#mic-auto';
+    } else {
+      toast('未切换，麦克风不可用（可安装证书或配置浏览器白名单）', 'warn');
+    }
     return;
   }
   let stream;

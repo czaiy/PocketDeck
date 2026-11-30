@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-11-30 — 🎤 三十一轮：扫码回归 http 口（扫码直落 http 页，E2E 34+43 全过）
+
+### 用户需求
+- 「手机扫码的时候不要 https，二维码里的地址保持 http 口，别让手机扫码后落到 https 页面」。
+
+### 实现
+- qr_page 主二维码恢复 **http://IP:9721**（删 https 主链/继续访问提示/兼容口小字）——扫码直落
+  http 页，无证书警告；
+- 🎤 流程不变：点🎤 → confirm → 自动切换 https#mic-auto → 自动开麦（三十轮的按需 https 承接）；
+- main() 日志主推 http 口，https 口仅作为采集内幕后备；
+- start.bat / pc-remote 体验：扫码 → 点🎤 → 确定 → 允许权限 = 麦克风可用，全程无证书环节。
+
+### 验收
+- test_mic_endpoint.py **34/34**（qr 主链=http + 无 https 残留 + LAN IP 同构断言）；
+- test_mic_phone_e2e.py **43/43**（http 页点🎤 → confirm → 自动切换 https 开麦全链）。
+
+## 2026-11-30 — 🎤 三十轮：「只在使用时才用 https」落地（confirm 自动切换+自动开麦，E2E 43/43）
+
+### 用户需求
+- 「可以只在使用的时候才用这个 https 吗」——不想一直挂着 https（划杠），只在点 🎤 时才用。
+
+### 实现（全自动切换）
+```
+http 页面点 🎤 → confirm「自动切换到安全模式并开启麦克风？」
+  ├─ 确定 → location.href = https://IP:9722/...#mic-auto
+  │         新页面加载即自动 micStart（无需再点🎤）→ 权限弹窗允许 → 开麦 ✓
+  └─ 取消 → 留在本页（麦克风不可用）
+```
+- **loopback 例外**（E2E 修正）：`http://127.0.0.1` 在 Chromium 天生安全上下文——E2E 改用
+  LAN IP 访问复现真机路径（confirm 触发）。
+- confirm 同步阻塞页面 → 测试用 `setTimeout(micToggle)` 异步触发；导航后 CDP 上下文销毁 →
+  重连按 url_hint 过滤 https target。
+
+### 验收（test_mic_phone_e2e.py **43/43**）
+- 新增：http 页非安全上下文确认、confirm 弹窗文案、**accept 后自动切换 https 并开麦
+  （mic.on+isSecureContext+hash mic-auto）**、切换后音频链路新会话收包；
+- mic-cert 端点/CA=TRUE 保留（手动访问 /mic-cert 仍可装证书消划杠）。
+
+## 2026-11-30 — 🎤 二十九轮：移除「装证书」按钮（用户已用 flags 方案，E2E 39/39）
+
+- 更多面板「🔒 装证书」按钮与说明移除（用户改用 edge://flags 的 Insecure origins 方案）；
+- 服务端 `/mic-cert` 下载端点保留（手动访问 `/mic-cert?t=<token>` 仍可取证书，无 UI 入口）。
+
 ## 2026-11-30 — 🎤 二十八轮：两级证书链（手机安装 CA 后 ERR_CERT_AUTHORITY_INVALID 根治，E2E 39/39）
 
 ### 用户反馈「装了证书还是 ERR_CERT_AUTHORITY_INVALID」→ 真根因

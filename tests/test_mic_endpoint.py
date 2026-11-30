@@ -49,6 +49,19 @@ def free_ports(n: int):
     return ports
 
 
+def local_ip_hint() -> str:
+    """与服务端 local_ip() 同逻辑: qr 主链用的 LAN IP"""
+    import socket as _sk
+    _s = _sk.socket(_sk.AF_INET, _sk.SOCK_DGRAM)
+    try:
+        _s.connect(("8.8.8.8", 80))
+        return _s.getsockname()[0]
+    except Exception:
+        return "127.0.0.1"
+    finally:
+        _s.close()
+
+
 def wait_port(port: int, timeout: float = 20.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -90,9 +103,8 @@ def _checks(check, p_http: int, p_https: int, dump: Path, proc) -> None:
     st, qr = req(c, "GET", "/qr")
     qrtxt = qr.decode("utf-8", "replace")
     check("https /qr 200", st == 200, f"status={st}")
-    check("qr 主链为 https", "https://" in qrtxt and f":{p_https}/?t={TOKEN}" in qrtxt, "缺 https 主链")
-    check("qr 含自签提示", "继续访问" in qrtxt, "缺提示文案")
-    check("qr 含 http 兼容口", f":{p_http}/?t={TOKEN}" in qrtxt, "缺兼容口")
+    check("qr 主链为 http(扫码直落 http 页)", f"http://{local_ip_hint()}:{p_http}/?t={TOKEN}" in qrtxt
+          and "https://" not in qrtxt, "主链不是 http 或残留 https 引用")
 
     # ---- 6. keep-alive(同一连接两次请求) ----
     sock1 = id(c.sock)

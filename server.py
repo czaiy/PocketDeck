@@ -5302,28 +5302,19 @@ def qr_svg(url: str) -> str:
 
 def qr_page() -> str:
     lan = local_ip()
-    fallback = f"http://{lan}:{PORT}/?t={TOKEN}"
-    if HTTPS_ON:
-        # 麦克风采集要求安全上下文: 主二维码走 https, http 口保留兼容(页面可用, 🎤采集不可用)
-        url = f"https://{lan}:{HTTPS_PORT}/?t={TOKEN}"
-        hint = "<p>首次打开若提示「您的连接不是专用连接」: 点 高级 → 继续访问（自签名证书，麦克风功能必须 https）</p>"
-    else:
-        url = fallback
-        hint = ""
+    # 主二维码 = http 口(扫码直落 http 页, 无证书警告); 点🎤确认后自动切换 https 采集(前端 confirm 处理)
+    url = f"http://{lan}:{PORT}/?t={TOKEN}"
     svg = qr_svg(url) if HAS_QR else ""
-    fallback_html = f'<p style="font-size:13px">兼容口（无麦克风采集）：<code style="font-size:12px">{fallback}</code></p>' if HTTPS_ON else ""
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>KZQ 连接二维码</title>
 <style>body{{background:#0f1115;color:#e8eaf0;font-family:system-ui;display:flex;flex-direction:column;
 align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px}}svg{{width:min(70vw,320px);
-background:#fff;border-radius:12px;padding:12px}}code{{background:#1c2030;padding:6px 12px;border-radius:8px}}
-p{{margin:0;color:#9aa3b5}}</style></head><body>
+background:#fff;border-radius:12px;padding:12px}}code{{background:#1c2030;padding:6px 12px;border-radius:8px;
+word-break:break-all;max-width:86vw;text-align:center}}p{{margin:0;color:#9aa3b5;text-align:center}}</style></head><body>
 <h2>KZQ 手机控制台 · 扫码或输入地址</h2>
 {svg}
 <code>{url}</code>
-{hint}
-{fallback_html}
-<p>手机与电脑连同一 Wi-Fi，用手机浏览器扫码打开</p>
+<p>手机与电脑连同一 Wi-Fi，用手机浏览器扫码打开<br>（🎤 麦克风：点开麦按钮按提示确认即可自动启用）</p>
 </body></html>"""
 
 
@@ -5517,18 +5508,16 @@ def main() -> None:
     lan = local_ip()
     log("=" * 52)
     log(f"KZQ PC Remote 启动  port={PORT}  {'DRYRUN 测试模式' if DRY else '实机模式'}")
+    log(f"手机连接(扫码直落 http 页): http://{lan}:{PORT}/?t={TOKEN}")
     if HTTPS_ON:
-        url = f"https://{lan}:{HTTPS_PORT}"
-        log(f"手机连接(麦克风采集必须走 https): {url}/?t={TOKEN}")
-        log(f"http 兼容口(页面可用, 无麦克风): http://{lan}:{PORT}/?t={TOKEN}")
+        log(f"https 口(点🎤确认后自动切换采集): https://{lan}:{HTTPS_PORT}")
     else:
-        url = f"http://{lan}:{PORT}"
-        log(f"手机连接: {url}/?t={TOKEN}")
-    log(f"二维码页: {url}/qr")
+        log("https 口未启用(🎤 采集不可用)")
+    log("二维码页: http://%s:%d/qr" % (lan, PORT))
     log("首次运行如弹出 Windows 防火墙提示, 勾选「专用网络」允许")
     log("=" * 52)
     if not NO_BROWSER:
-        webbrowser.open(f"{url}/qr")
+        webbrowser.open(f"http://{lan}:{PORT}/qr")
     if HTTPS_ON and tls_ctx is not None:
         try:
             https_srv = Server(("0.0.0.0", HTTPS_PORT), Handler)

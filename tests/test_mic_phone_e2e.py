@@ -64,10 +64,13 @@ def http_json(url: str, token: str, timeout: float = 3.0):
 class Cdp:
     """最小 CDP 客户端: 够跑 Runtime.evaluate 即可(复用 venv 已装的 websocket-client)"""
 
-    def __init__(self, port: int):
+    def __init__(self, port: int, url_hint: str = ""):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5) as r:
             targets = json.loads(r.read().decode())
-        page = next(t for t in targets if t.get("type") == "page")
+        pages = [t for t in targets if t.get("type") == "page"]
+        page = next((t for t in pages if url_hint in t.get("url", "")), pages[0] if pages else None)
+        if page is None:
+            raise RuntimeError(f"no page target (hint={url_hint!r}) targets={[(t.get('url')) for t in pages]}")
         import websocket
         self.ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=10)
         self._id = 0
@@ -406,7 +409,8 @@ def main() -> int:
         check("/mic-cert 证书端点(PEM+下载头)", ca_pem.startswith(b"-----BEGIN CERTIFICATE-----")
               and cert_ct == "application/x-x509-ca-cert" and "kzk-ca.crt" in cert_cd,
               f"head={ca_pem[:20]} ct={cert_ct} cd={cert_cd}")
-        check("装证书按钮存在", cdp.eval_js("!!document.querySelector('#btnCert')"))
+        check("装证书按钮已移除", cdp.eval_js(
+            "!document.querySelector('#btnCert')"))
         # 两级证书链: /mic-cert 返回的是 CA=TRUE 的根 CA(手机信任锚要求), 服务器证书由它签发
         from cryptography import x509 as _x509
         ca_c = _x509.load_pem_x509_certificate(ca_pem)
@@ -415,6 +419,47 @@ def main() -> int:
               f"ca={ca_bc.ca} (旧单证书 CA=false → ERR_CERT_AUTHORITY_INVALID)")
         cdp.eval_js("localStorage.removeItem('kzq_theme'); location.reload(); 'restore'")
         cdp.wait_js("!!document.querySelector('#micMeter')")
+
+        # ---- http 页面(非安全上下文): 点🎤 → confirm 证书引导 → 接受 → /mic-cert 下载 ----
+        # 注意: 必须用 LAN IP 访问——loopback(127.0.0.1) 的 http 在 Chromium 里天生安全上下文, 不触发 confirm
+        import socket as _sk
+        _s = _sk.socket(_sk.AF_INET, _sk.SOCK_DGRAM)
+        _s.connect(("8.8.8.8", 80))
+        _lan_ip = _s.getsockname()[0]
+        _s.close()
+        cdp.eval_js(f"location.href = 'http://{_lan_ip}:{p_http}/?t={TOKEN}'; 'nav'")
+        cdp.wait_js("!!document.querySelector('#btnMicQuick') && !window.isSecureContext")
+        cdp.call("Page.enable")
+        cdp.enable_network()
+        http_diag = cdp.eval_js(
+            "[mic.on === false, window.isSecureContext === false, "
+            "typeof navigator.mediaDevices]")
+        print(f"  [诊断] http页=[mic关,非安全上下文,mediaDevices]={http_diag}")
+        check("http 页面确认非安全上下文", http_diag[0] is True and http_diag[1] is True,
+              f"http_diag={http_diag}")
+        # confirm 是同步阻塞的: 用 setTimeout 异步触发 micToggle(eval 立即返回, 页面阻塞但 CDP 事件流存活)
+        cdp.eval_js("setTimeout(() => { micToggle(); }, 150); 'scheduled'")
+        time.sleep(0.6)
+        evs_dlg = cdp.drain_events(1.0)
+        dialogs = [e["params"] for e in evs_dlg if e.get("method") == "Page.javascriptDialogOpening"]
+        dlg_msg = dialogs[0].get("message", "") if dialogs else ""
+        print(f"  [诊断] confirm弹窗: {dlg_msg[:60] if dlg_msg else '(无)'}")
+        check("开麦失败弹确认(自动切换 https)", len(dialogs) >= 1 and "安全模式" in dlg_msg,
+              f"dialogs={len(dialogs)} msg={dlg_msg[:80]}")
+        cdp.call("Page.handleJavaScriptDialog", accept=True)   # 确定 → confirm 返回 true → 自动跳转 https
+        # 导航跨协议 → CDP 上下文销毁, 旧 ws 的 eval 会挂起: 重建连接再断言
+        time.sleep(2.5)   # 导航 + 新页面自动开麦(getUserMedia)
+        cdp.ws.close()
+        cdp.__init__(p_cdp, url_hint="https")   # 重连当前 https page target(过滤导航中间态)
+        cdp.wait_js("mic.on === true && window.isSecureContext === true && location.hash.includes('mic-auto')", timeout=15)
+        check("确认后自动切换 https 并开麦", cdp.eval_js(
+            "mic.on === true && window.isSecureContext === true && location.hash.includes('mic-auto')"),
+            f"mic.on={cdp.eval_js('mic.on')} hash={cdp.eval_js('location.hash')}")
+        time.sleep(3)   # 假音源 200ms/包 → 新会话收包
+        status2 = http_json(f"https://127.0.0.1:{p_https}/mic_status?t={TOKEN}", TOKEN)
+        check("切换后音频链路正常(新会话收包)", (status2.get("received") or 0) >= 1
+              and status2.get("sessions", 0) >= 1, f"received={status2.get('received')}")
+        cdp.eval_js("micStop(true); 'cleanup'")   # 收尾: 关麦
     except Exception as e:
         check("流程无未捕获异常", False, f"{type(e).__name__}: {e}")
     finally:
