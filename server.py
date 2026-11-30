@@ -2490,6 +2490,25 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
         if c is None:
             log(f"hit_test {tag} rect={rect} 门槛拒绝: {trace[-1] if trace else '?'}")
             continue
+        # 编辑器性质校验(TG 误弹修复 2026-12-01): 候选必须「像个输入框」才允许收编——
+        # Edit/ComboBox/Document 天然算; Group 需 TextPattern(Chromium contenteditable 有,
+        # Qt 容器没有, 实测 TG Ui::ElasticScroll=False)或编辑器特征词。Qt 容器 Group
+        # ro=False 能过门槛且 SetFocus/验证全成功(HasKeyboardFocus=true), 不加此校验会把
+        # 点侧边栏/消息列表误判成"点输入框"弹键盘。
+        editor_like = c["ct"] in ("Edit", "ComboBox", "Document")
+        if not editor_like:
+            try:
+                editor_like = bool(ctrl.GetPropertyValue(
+                    _UIA_AUTO.PropertyId.IsTextPatternAvailableProperty))
+            except Exception:
+                editor_like = False
+        if not editor_like:
+            sem = f"{c['aid']} {c['cls']} {c['name'].lower()}"
+            editor_like = any(m in sem for m in _LEAF_EDITOR_MARKS) or any(
+                h in sem for h in FOCUS_EDITOR_HINTS)
+        if not editor_like:
+            log(f"hit_test {tag} rect={rect} 非编辑器候选跳过(容器防误弹)")
+            continue
         try:
             c["ctrl"].SetFocus()
             ok = _focus_verify(c["ctrl"])

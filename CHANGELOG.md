@@ -1,6 +1,30 @@
 # Changelog
 
-## 2026-12-01 — 🐛 修复：豆包点输入框不弹键盘（IsReadOnly 门槛误杀 tiptap Group）
+## 2026-12-01 — 🐛 修复②：TG 点侧边栏误弹键盘（hit_test 增加编辑器性质校验）
+
+### 根因（只读探针 + 受控点击实锤）
+- TG(Qt6) 容器 Group 的 IsReadOnly=false（与 Chromium 系相反），能通过 `_candidate_from`
+  门槛；且 `Ui::ElasticScroll` 等容器 **SetFocus 成功、HasKeyboardFocus=true** ——
+  `_focus_verify` 返回 True，hit_test 按验证成功直接收编 → 点侧边栏群聊被当成
+  「点输入框」弹键盘。
+- TG composer 根本不在 UIA 树里（1108 节点：880 DataItem + 仅 2 个搜索 Edit，无
+  TextPattern 控件），焦点元素兜底在 TG 走不通，肇事的就是主候选循环。
+- 对照矩阵：豆包 tiptap Group(TextPattern=True) 应收编 / DSH composer(Edit) 应收编 /
+  TG 容器 Group(无 TextPattern 无特征词) 不应收编。
+
+### 修复（server.py hit_test 候选循环）
+- 门槛通过后增加**编辑器性质校验**：Edit/ComboBox/Document 天然算；Group/其它需
+  **TextPattern 可用**（Chromium contenteditable 有、Qt 容器没有）或命中
+  `_LEAF_EDITOR_MARKS`/`FOCUS_EDITOR_HINTS` 特征词；不满足 → 跳过该候选（日志
+  「非编辑器候选跳过(容器防误弹)」）。验证成功/读回未确认两个收编分支都受此约束。
+
+### 验证（重启后真实链路双向 E2E）
+- TG 侧边栏点击(614,496)：6 个容器 Group 全部「非编辑器候选跳过」，焦点元素 ListItem
+  被拒 → `label=''` → 返回 ok **不弹** ✓；
+- 豆包 composer 点击(1050,901)：仍返回 `input:tiptap prosemirror prosemirror` ✓（修复①
+  无回归）；TG 消息列表点击也正确不弹 ✓。
+
+## 2026-12-01 — 🐛 修复①：豆包点输入框不弹键盘（IsReadOnly 门槛误杀 tiptap Group）
 
 ### 根因（UIA 联动链实测）
 - 豆包 composer 是 tiptap/ProseMirror 富文本编辑器，CEF 暴露为 **Group** 且
