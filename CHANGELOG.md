@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-01 — 🐛 修复：豆包点输入框不弹键盘（IsReadOnly 门槛误杀 tiptap Group）
+
+### 根因（UIA 联动链实测）
+- 豆包 composer 是 tiptap/ProseMirror 富文本编辑器，CEF 暴露为 **Group** 且
+  **IsReadOnly=true**；`_candidate_from` 的 IsReadOnly 一票否决把 20 个几何候选 +
+  焦点元素兜底全部拒掉 → hit_test label='' → 键盘联动永远不弹。
+- 三方对照：豆包(CEF) Group ro=true 全拒（不弹）；DSH Group ro=true 拒但 composer 是真
+  Edit → 焦点兜底命中（正确弹）；TG(Qt) 容器 Group ro=false 全过 → 「读回未确认→按几何
+  意图接受」把容器当输入框收编（误弹，另案）。
+
+### 修复（server.py `_candidate_from`）
+- IsReadOnly=true 拒绝前按 `_LEAF_EDITOR_MARKS`（prosemirror/tiptap/cm-editor/
+  ql-editor/public-drafteditor）放行——与读回路径 `_uia_try_leaf_editor_read` 的门槛前置
+  同因同解（2634 注释），与扫描层口径一致（4072 注释「IsReadOnly 滤网只用于 Document」）；
+  aid/cls/name 读取前移供特征判定。
+
+### 验证（重启服务后真实链路）
+- E2E：鼠标移至豆包 composer(1050,901) → `/api/mouse{click,check}` → 返回
+  **`input:tiptap prosemirror prosemirror`** → 手机弹键盘；
+- 点击后 focus_read 叶子读取衔接正常（`chromium 文本同步(N字, 转盲区锚定)`）；
+- 非编辑器 Group（DSH/TG/消息列表）仍按原口径拒绝，行为不变。
+
 ## 2026-12-01 — ✂️ 麦克风失败弹窗文案精简（三条全部缩短）
 
 - ① http 页 confirm：`麦克风需要 https 安全连接。\n\n确定: 自动切换并开麦（浏览器请求权限时点允许）\n取消: 留在本页，麦克风不可用`；

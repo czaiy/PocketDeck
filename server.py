@@ -1979,12 +1979,19 @@ def _candidate_from(ctrl, win_rect, learn: bool = False, allow_always: bool = Fa
             ro = bool(ro) if ro is not None else None
         except Exception:
             ro = None
-        if ro is True:
-            # Chromium 把网页根暴露成 IsReadOnly=true 的 Document, 聚焦它只会抢走真输入框
-            return _reject("IsReadOnly=true")
         aid = (ctrl.AutomationId or "").strip()
         cls = (ctrl.ClassName or "").strip()
         name = (ctrl.Name or "").strip()
+        if ro is True:
+            # Chromium 把网页根暴露成 IsReadOnly=true 的 Document, 聚焦它只会抢走真输入框。
+            # 例外: 无模式富文本编辑器(ProseMirror/TipTap 系)的 contenteditable Group 也一律报
+            # IsReadOnly=true —— 豆包 composer 实测(2026-12-01) 20 个 Group 候选全被此门槛误杀,
+            # 联动永远弹不出键盘; 与读回路径 _uia_try_leaf_editor_read 的门槛前置同因同解
+            # (见 _uia_focus_text_read_impl 注释), 与扫描层口径一致(IsReadOnly 滤网只用于
+            # Document, 见 nav 扫描注释)。按 _LEAF_EDITOR_MARKS 放行, 与读回侧对称:
+            # hit_test 放行的编辑器, focus_read 的叶子读取恰好也能读。
+            if not any(m in f"{aid} {cls} {name}".lower() for m in _LEAF_EDITOR_MARKS):
+                return _reject("IsReadOnly=true")
         try:
             focused = bool(ctrl.HasKeyboardFocus)
         except Exception:
