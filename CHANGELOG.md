@@ -1,5 +1,62 @@
 # Changelog
 
+## 2026-11-30 — 🐛 修复②：常用键面板 combo 键（全选/复制/粘贴…）全部无反应（数据驱动渲染丢 combo 协议）
+
+### 用户反馈
+- 常用键面板里「全选、复制」等键点击没反应（面板能弹出；F5/Tab/Esc 等单键正常）。
+
+### 根因
+- 17ad3bf「常用键数据驱动」引入：手机端 `renderKeypages()` 把 **所有非 url 按钮一律渲染成
+  `data-key`**，keypages.json 里 `type:"combo"` 的按钮（值 `ctrl+a`）被渲染成
+  `data-key="ctrl+a"` → 点击走 `/api/stream {key:"ctrl+a"}` → 服务端 `_SRV_KEYMAP` 无此键 →
+  `press_key("ctrl+a")` 按一个不存在的键名 → 静默无效果。
+- 静态 HTML 兜底页里协议本来是对的（`data-combo="ctrl,a"`），但手机端只要
+  `/api/keypages` 返回真实页面就整体重渲染（本次 keypages.json 非 default）→ 覆盖成错的。
+- `type:"key"` 的按钮（f5/tab/esc/home…）渲染成 `data-key` 恰好正确 → 单键正常、组合键全死。
+
+### 修复（static/index.html renderKeypages）
+- `b.type === 'combo'` 分支：渲染 `data-combo`，值 `+` → `,` 转换（keypages.json 存加号分隔，
+  data-combo 协议逗号分隔，combo handler 按 `,` split）；
+- `type:"key"`/url 分支不变；Alt+Tab 仍带 `id="btnAltTab"` 走专属连跳逻辑。
+
+### 验证（CDP 实测）
+- 渲染：全选=`data-combo="ctrl,a"` ✓ 粘贴=ctrl,v ✓ Esc=data-key ✓ Alt+Tab=alt,tab+专属 id ✓
+  抖音=data-url ✓；
+- 协议（fetch 拦截，未真发按键）：点全选 → `/api/key {"combo":["ctrl","a"]}` ✓；
+  点截图 → `/api/key {"combo":["win","shift","s"]}` ✓；
+- 语法检查通过；index.html mtime 已联动，手机 30s 内自动刷新生效。
+
+## 2026-11-30 — 🐛 修复①：手机端「常用键/更多」按钮点击无反应（#keys 按钮行 click 兜底）
+
+### 用户反馈
+- 手机上点「常用键」没反应（面板弹不出来）。
+
+### 根因
+- `#keys button`（含 btnKeys/btnMore）在 pointerdown 被 preventDefault（打字不抢焦点）；
+  该机型手机浏览器 **pointerdown 被 preventDefault 后不再生成原生 click** → onclick 永远不触发。
+- 同类问题此前已修过三处，唯独按钮行漏了：`#keypop` 按钮 pointerup 合成 click（4c8313c）、
+  `#remote` 面板同款兜底（28e8988 注释原话「部分手机浏览器 pointerdown 被 preventDefault
+  后不生成 click」）、`#btnMicQuick` 直接 pointerup 触发绕开 click。面板内的键有兜底所以
+  能用（服务端日志可见 f5/tab/esc 到达），按钮行没有 → 只有按钮死。
+- 修复过程中发现的第二个坑：**合成 click 打开全屏浮层后，浏览器迟到的原生 click 会重新
+  命中测试**，落到新显示的 `#backdrop`（z-index:10 全屏）上 → 「更多」面板闪开即关（看起来
+  就是无反应）。keysSec 局部 capture 拦不住（target 已不在 #keys 内）。
+
+### 修复（static/index.html）
+1. `#keys` 按钮行 pointerup 程序化补发合成 click（带 `__ksSynth` 标记），移动 >12px 视为
+   滑动手势不补发；与 keypop/remote 兜底同款模式；
+2. 原生 click 抑制挂 **document 级**（350ms 窗口，吞迟到的重命中 click），一切带标记的合成
+   click（`__ksSynth`/`__kpSynth`/`__rmSynth`）放行——打开面板后 350ms 内快速点面板键不受影响；
+3. 临时诊断（验证后移除）：btnKeys/btnMore 的 pointerdown/up/click 事件流 + 遮挡元素 +
+   window.onerror 上报 `/api/cmd client_info` → 服务端日志可见（`D1|` 前缀行）。
+
+### 验证（CDP 触摸仿真 + 手机视口 412×915）
+- 常用键 开/关 ✓（各恰好一次 toggle，无双触发）；更多 开/点遮罩关 ✓（不再闪关）；
+- 常用键开 → 更多：互斥切换 ✓；遥控模式 开/关 ✓；
+- 开面板后 120ms 快速点 Esc：恰好 1 个 `/api/stream {key:esc}`，面板保持打开 ✓；
+- 桌面鼠标路径不受影响（pointerType!=='touch' 直接跳过合成）✓；语法检查通过。
+- 手机端：index.html mtime 已联动，30s 内 ver 轮询自动刷新后生效。
+
 ## 2026-11-30 — 🎤 三十二轮：刷新不再自动开麦（mic-auto hash 用后即清，E2E 45/45）
 
 ### 用户反馈

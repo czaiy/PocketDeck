@@ -1073,6 +1073,11 @@ function renderKeypages(pages) {
       if (isUrl) {
         attrs.push(`data-url="${escapeHtml(b.value)}"`);
         if (!fav) attrs.push(`data-anim="${b.icon || 'globe'}"`);
+      } else if (b.type === 'combo') {
+        // 组合键: keypages.json 存加号分隔("ctrl+a"), data-combo 协议用逗号("ctrl,a"),
+        // 点击走 /api/key {combo:[...]}; 之前一律渲染 data-key 导致全选/复制等全部失效
+        attrs.push(`data-combo="${escapeHtml(String(b.value).split('+').join(','))}"`);
+        if (b.icon) attrs.push(`data-anim="${b.icon}"`);
       } else {
         attrs.push(`data-key="${b.value}"`);
         if (b.icon) attrs.push(`data-anim="${b.icon}"`);
@@ -1158,6 +1163,30 @@ document.querySelectorAll('#keys button, #keypop button, #remote button').forEac
   if (b.id === 'btnRemote' || b.id === 'btnDrag' || b.id === 'btnArrow') return;
   b.addEventListener('pointerdown', e => e.preventDefault());
 });
+// #keys 按钮行 click 兜底(常用键/更多): 同 keypop/remote——部分手机浏览器 pointerdown 被
+// preventDefault 后不生成原生 click, 按钮永久无反应; pointerup 抬起时程序化补发合成 click,
+// 原生 click 在 350ms 窗口内由 capture 吞掉防双触发。移动>12px 视为滑动手势不补发。
+const keysSec = $('#keys');
+let ksSynthAt = 0, ksPx = null, ksPy = null;
+keysSec.addEventListener('pointerdown', e => { ksPx = e.clientX; ksPy = e.clientY; }, true);
+keysSec.addEventListener('pointerup', e => {
+  if (e.pointerType !== 'touch') return;
+  const moved = ksPx !== null && Math.hypot(e.clientX - ksPx, e.clientY - ksPy) > 12;
+  ksPx = ksPy = null;
+  if (moved) return;
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  ksSynthAt = Date.now();
+  const ce = new MouseEvent('click', { bubbles: true, cancelable: true });
+  ce.__ksSynth = true;
+  btn.dispatchEvent(ce);   // 手机浏览器不生成原生 click 时程序化补发
+}, true);
+// 原生 click 抑制必须挂 document 级: 合成 click 打开全屏浮层(更多)后, 浏览器迟到的原生 click
+// 会重新命中测试落到新显示的 #backdrop 上(不在 #keys 内), 局部 capture 拦不住 → 面板闪开即关。
+// 触摸下二次点按的动作由各自的合成 click 承担, 原生 click 在触摸通路里本来就是冗余的。
+document.addEventListener('click', e => {
+  if (!e.__ksSynth && !e.__kpSynth && !e.__rmSynth && Date.now() - ksSynthAt < 350) { e.stopPropagation(); e.preventDefault(); }   // 吞原生 click 防双触发/误关浮层; 一切合成 click 放行(快速连点面板键依赖 keypop 合成通路)
+}, true);
 // 调试预览: ?demo=keys|sheet 自动展开对应面板, ?demo=probe 探测视口
 const demo = new URLSearchParams(location.search).get('demo');
 
@@ -2143,6 +2172,24 @@ document.addEventListener('pointerdown', e => {
 }, true);
 $('#btnMicQuick').addEventListener('pointerup', e => { e.preventDefault(); micToggle(); });
 
+// ---- 临时诊断(常用键无反应排查, 验证后移除): 事件流/遮挡元素/JS错误上报服务端日志 ----
+(() => {
+  const rep = m => api('/api/cmd', { cmd: 'client_info', ver: ('D1|' + m).slice(0, 190) }).catch(() => { });
+  window.addEventListener('error', e => rep('ERR ' + (e.message || '?') + ' @L' + (e.lineno || '?')));
+  const probe = el => {
+    if (!el) return;
+    ['pointerdown', 'pointerup', 'click'].forEach(t =>
+      el.addEventListener(t, e => {
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        const at = (top === el || el.contains(top)) ? 'ok' : String((top && (top.id || top.className || top.tagName)) || 'null').slice(0, 20);
+        const kind = e.__ksSynth ? 'synth' : (e.pointerType || 'native');
+        rep(el.id + ' ' + t + '/' + kind + ' 遮挡=' + at);
+      }, true));
+  };
+  probe($('#btnKeys'));
+  probe($('#btnMore'));
+})();
 // ---- 连接检测 ----
 api('/api/cmd', { cmd: 'ping' })
   .then(() => setConn('已连接'))
