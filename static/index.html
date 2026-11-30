@@ -1435,17 +1435,22 @@ function applyReadback(j, preserveCaret = false) {
   }
   if (typeof r.text !== 'string') return false;
   const oldCaret = textEl.selectionStart || 0;
+  const wasEmpty = textEl.value === '' && r.text !== '';   // 聚焦预填: 空框即将被读回内容填充
   if (r.text !== textEl.value) {
     textEl.value = r.text;         // 电脑端清空时 r.text='' -> 手机框跟着清空(空字段采纳)
     pendingIns = null;
   }
   lastSynced = textEl.value;         // 浏览器把 \r\n 归一成 \n: 镜像以归一化后的值为准, 与服务端一致
-  // 定位后的读回/周期对账保留手机光标; 仅聚焦预填采用电脑端 caret
+  // 定位后的读回/周期对账保留手机光标; 仅聚焦预填采用电脑端 caret。
+  // PC caret 未知(叶子读取/盲区, caret=null)时: 空框预填 -> 光标放末尾(贴合"点开聊天接着打字"
+  // 的输入逻辑; 放开头会锚定字段头注入, 打字全插在最前), 非空框对账 -> 保持原位。
   const cp = preserveCaret
     ? Math.max(0, Math.min(oldCaret, lastSynced.length))
     : Number.isFinite(r.caret)
       ? Math.max(0, Math.min(r.caret, lastSynced.length))
-      : Math.max(0, Math.min(oldCaret, lastSynced.length));
+      : wasEmpty
+        ? lastSynced.length
+        : Math.max(0, Math.min(oldCaret, lastSynced.length));
   mirrorFull = true;                 // 读回成功: 镜像=整框, 点定位覆盖全部内容
   caretAtEnd = (cp === lastSynced.length);
   editCaret = cp;                    // 程序化定位不触发读回

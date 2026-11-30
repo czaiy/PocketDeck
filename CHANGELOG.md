@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-01 — 🐛 修复③：聚焦同步后光标跳到最前面（空框预填 caret 未知 → 放末尾）
+
+### 用户反馈
+- 点击聚焦同步后，手机框光标老是跑到最前面，不符合输入逻辑。
+
+### 根因
+- `applyReadback` 的 caret 未知分支（叶子读取/盲区应用 caret=null，豆包必中）兜底
+  `min(oldCaret, len)`；点击聚焦时手机框是**空的**（oldCaret=0），读回填入全文后
+  光标 = min(0, len) = 0 → 跳到开头；此时打字锚定字段头注入，整段插在最前。
+
+### 修复（static/index.html applyReadback）
+- 记录预填前是否空框（`wasEmpty`）：caret 未知时空框预填 → 光标放**末尾**（贴合
+  「点开聊天接着打字」逻辑）；非空框对账 → 保持原位（原行为不变）；
+- PC caret 已知（TextPattern 读到）→ 仍用 PC caret；preserveCaret 周期对账路径不变。
+
+### 验证（页面内直驱 applyReadback）
+- 空框预填 caret=null → 光标=末尾 + caretAtEnd=true ✓；
+- 非空框对账 caret=null → 光标保持原位(4/4) ✓；
+- caret=2 → 光标=2 ✓；preserveCaret → 光标=7 ✓。
+- index.html mtime 已联动，手机 30s 内自动刷新生效。
+
 ## 2026-12-01 — 🐛 修复②：TG 点侧边栏误弹键盘（hit_test 增加编辑器性质校验）
 
 ### 根因（只读探针 + 受控点击实锤）
