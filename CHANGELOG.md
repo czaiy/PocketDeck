@@ -50,48 +50,7 @@ http 页面点 🎤 → confirm「自动切换到安全模式并开启麦克风�
 
 ### 验收（test_mic_phone_e2e.py **43/43**）
 - 新增：http 页非安全上下文确认、confirm 弹窗文案、**accept 后自动切换 https 并开麦
-  （mic.on+isSecureContext+hash mic-auto）**、切换后音频链路新会话收包；
-- mic-cert 端点/CA=TRUE 保留（手动访问 /mic-cert 仍可装证书消划杠）。
-
-## 2026-11-30 — 🎤 二十九轮：移除「装证书」按钮（用户已用 flags 方案，E2E 39/39）
-
-- 更多面板「🔒 装证书」按钮与说明移除（用户改用 edge://flags 的 Insecure origins 方案）；
-- 服务端 `/mic-cert` 下载端点保留（手动访问 `/mic-cert?t=<token>` 仍可取证书，无 UI 入口）。
-
-## 2026-11-30 — 🎤 二十八轮：两级证书链（手机安装 CA 后 ERR_CERT_AUTHORITY_INVALID 根治，E2E 39/39）
-
-### 用户反馈「装了证书还是 ERR_CERT_AUTHORITY_INVALID」→ 真根因
-- 旧体系是**单张自签叶子证书**（生成时 `BasicConstraints(ca=False)`）——Android 用户 CA 信任锚
-  **要求 CA=TRUE 的证书**，CA=false 的证书作为信任锚无效 → 装了照样报错。
-- 修复（两级链）：`mic_hub.ensure_tls` 重写——
-  - **本地根 CA**（`CA=TRUE`+keyCertSign，10 年，`https_ca.pem`+`https_ca_key.pem`）首次生成后
-    复用（换 IP 只重签 leaf 不换 CA → 手机装一次永久有效）；
-  - **服务器证书由 CA 签发**（SAN 含 IP、EKU serverAuth、825 天），`https_cert.pem` = leaf+CA 链；
-  - 旧单证书自动迁移（issuer ≠ 新 CA → 重签）；
-  - `/mic-cert` 改回 **CA 证书**（手机装的应该是它）；`.gitignore` 补 https_ca*.pem。
-
-### 手机操作（重新来一遍）
-1. 刷新页面 → 更多 → 🔒 装证书 → 下载**新** CA 证书（旧安装的无效证书可在系统里删除）
-2. 设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 → 选 kzk-ca.crt
-3. 完全关闭浏览器重开 → 地址栏划杠消失
-
-### 验收（test_mic_phone_e2e.py **39/39**）
-- 新增：/mic-cert 返回的证书 **CA=TRUE**（cryptography 解析 BasicConstraints 实证——信任锚有效性）；
-- 旧证书文件删除后全套重新生成，全部既有断言保持。
-
-## 2026-11-30 — 🎤 二十六轮补充：装证书端点与按钮（划杠根治方案，E2E 38/38）
-
-### 「https 划杠/安全证书有问题」优化方案
-- 自签证书的「不安全」提示是浏览器对不受信 CA 的标准行为，服务端无法消除；
-- **Android Chrome/Edge 信任「用户手动安装的 CA」**——安装我们的证书一次，划杠永久消失；
-- 实现：
-  - 服务端 `GET /mic-cert`：返回 https_cert.pem（application/x-x509-ca-cert + kzk-ca.crt 下载头，无需 token——公钥材料）；
-  - 更多面板第 2 页「🔒 装证书」按钮：confirm 显示安装步骤（设置→安全→加密与凭据→安装证书→CA 证书→选 kzk-ca.crt→重启浏览器）+ 确认后下载。
-
-### E2E（38/38）
-- 新增：/mic-cert 端点（PEM 头+下载头）、装证书按钮存在；
-- 浅色段重构：淡蓝条/暗槽/磨砂/证书检查集中在浅色页面存活窗口内（slot 原始值诊断显示此前在
-  removeItem 恢复后查询——theme 已回 dark 必失败）。
+  （mic.on+isSecureContext）**、切换后音频链路新会话收包。
 
 ## 2026-11-30 — 🎤 二十七轮：🎤 透明磨砂定型（用户确认，E2E 36/36）
 
@@ -787,10 +746,11 @@ http 页面点 🎤 → confirm「自动切换到安全模式并开启麦克风�
     迟到包丢弃；带 received/bytes/late_dropped/silence_pkts/jumps/last_seq 统计与 consumer 注册口（二期接 CABLE 写端）。
   - `_WavDump`：极简 WAV 落盘，**每包实时回写 RIFF/data 长度**——进程被强杀文件也完整
     （标准库 wave 攒到 close 才定稿，TerminateProcess 下是坏头）。`KZQ_MIC_DUMP=1` 自动命名 / `=路径` 指定。
-  - `ensure_tls`：自签名证书生成/复用（SAN 固含 localhost/127.0.0.1 + 本机全部局域网 IPv4），
-    **IP 变化或临近到期（30 天）自动重签**；cryptography 缺失时返回 None 回退 http-only。
-- **HTTPS 端口（默认 PORT+1=9722，`KZQ_HTTPS_PORT` 可调）**：与 http 口并存；麦克风采集要求安全上下文，
-  **主二维码切 https**（页面含「高级 → 继续访问」提示），http 口保留兼容（页面可用、🎤采集不可用）。`KZQ_HTTPS=0` 关闭。
+  - `ensure_tls`：**两级证书链**——本地根 CA（`CA=TRUE`，10 年，`https_ca.pem`+`https_ca_key.pem`）
+    签发服务器证书（leaf，SAN 固含 localhost/127.0.0.1 + 本机全部局域网 IPv4）；
+    **IP 变化自动重签 leaf（CA 永久复用）**；cryptography 缺失时返回 None 回退 http-only。
+- **HTTPS 端口（默认 PORT+1=9722，`KZQ_HTTPS_PORT` 可调）**：与 http 口并存；
+  **主二维码 = http 口**（扫码直落 http 页），点🎤确认后前端自动切换 https 采集。`KZQ_HTTPS=0` 关闭。
 - **`POST /mic_audio?t=<token>&seq=<n>&sr=<hz>`**：二进制 body = s16le PCM 分块；token 复用既有校验；
   单包上限 1MB；seq<0/sr 越界→400，超限→413，无效 token→403（拒收路径先**排空 body 再关连接**，防 TLS RST 客户端收不到响应）。
 - **`GET /mic_status?t=<token>`**：采集状态 JSON（联调观测；二期手机页显示电平/丢包）。
@@ -799,7 +759,7 @@ http 页面点 🎤 → confirm「自动切换到安全模式并开启麦克风�
 - **Handler 升级 HTTP/1.1 + keep-alive**：麦克风 200ms/包必须复用 TLS 连接；`_send` 均带 Content-Length 可安全升级；
   token 失败/超限 body 等未读 body 的路径一律 `close_connection=True` 防连接污染。
 - `requirements.txt` 加 `cryptography>=42`；`.gitignore` 加 https_key.pem/https_cert.pem/mic_dump_*.wav。
-- `qr_page`：https 主链 + 证书提示 + http 兼容口小字。
+- `qr_page`：http 主链（扫码直落 http 页）。
 
 ### 验收
 - `tests/test_mic_endpoint.py`（新，**31 项全过**）：起真实 server.py 子进程（独立端口+DRYRUN+落盘），
