@@ -947,14 +947,19 @@ def stream_input(data: dict) -> str:
                     _SRV_CARET = at_n
                     log(f"stream_input: 失明纯定位 锚定字段头+右移{at_n}")
                     return "ok"
-                # 失明且校准失败(UIA 盲区): 无基准不发方向键, 按当前电脑光标就近应用并重建镜像
+                # 失明且校准失败(UIA 盲区): 无基准不发方向键, 按当前电脑光标就近应用。
+                # 账目重置为失明态(buf='' caret=None), 不再记成 ins —— 旧做法把镜像缩成
+                # 最后一小段注入文本, 之后纯定位 {at} 会被 clamp(at, len(buf)) 钳到开头:
+                # 「打字后点击后面位置, 电脑光标向前移动」的根因(2026-12-01 实测定位)。
+                # buf='' + caret=None = 失明账目: 纯定位走 Ctrl+Home 锚定 + 原始 at 在
+                # 真实文本上精确落位(不经 buf 钳制), 后续编辑按已记账光标走相对差值。
                 for _ in range(n_del):
                     _KB.press(KbKey.backspace)
                     _KB.release(KbKey.backspace)
                 if ins:
                     _KB.type(ins)
-                _SRV_BUF = ins
-                _SRV_CARET = _g_len(ins)
+                _SRV_BUF = ""
+                _SRV_CARET = None
                 _SRV_FULL = False
             else:
                 if _SRV_FULL or _SRV_BUF:
