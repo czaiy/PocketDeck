@@ -16,8 +16,10 @@ import atexit
 import ctypes
 import ctypes.wintypes
 import hashlib
+import html
 import importlib.util
 import io
+import ipaddress
 import json
 import os
 import queue
@@ -34,7 +36,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import pyautogui
 import pyperclip
@@ -67,6 +69,59 @@ except ImportError:
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 CUSTOM_FILE = BASE / "custom.json"
+KEYPAGES_FILE = BASE / "keypages.json"
+
+# 常用键面板内置默认 3 页: 手机端与 QR 编辑器的兜底数据源, 也是 locked 保护基线
+# (locked 页按钮不可删, 只能改 label/value/icon/排序/追加; special/dir 钩子始终以这里为准)
+DEFAULT_KEYPAGES = [
+    {"id": "p1", "name": "剪贴板编辑", "locked": True, "buttons": [
+        {"id": "b01", "label": "全选", "type": "combo", "value": "ctrl+a", "icon": "checkBox"},
+        {"id": "b02", "label": "复制", "type": "combo", "value": "ctrl+c", "icon": "copy"},
+        {"id": "b03", "label": "粘贴", "type": "combo", "value": "ctrl+v", "icon": "clipboard"},
+        {"id": "b04", "label": "剪切", "type": "combo", "value": "ctrl+x", "icon": "scissors"},
+        {"id": "b05", "label": "撤销", "type": "combo", "value": "ctrl+z", "icon": "rotateCcw"},
+        {"id": "b06", "label": "查找", "type": "combo", "value": "ctrl+f", "icon": "zoomIn"},
+        {"id": "b07", "label": "Ctrl+Enter", "type": "combo", "value": "ctrl+enter", "icon": ""},
+        {"id": "b08", "label": "保存", "type": "combo", "value": "ctrl+s", "icon": "save"},
+        {"id": "b09", "label": "Esc", "type": "key", "value": "esc", "icon": ""},
+    ]},
+    {"id": "p2", "name": "系统/浏览器", "locked": True, "buttons": [
+        {"id": "b10", "label": "截图", "type": "combo", "value": "win+shift+s", "icon": "crop"},
+        {"id": "b11", "label": "刷新", "type": "key", "value": "f5", "icon": "refreshCcw"},
+        {"id": "b12", "label": "搜索栏", "type": "combo", "value": "ctrl+l", "icon": "searchToX"},
+        {"id": "b13", "label": "资源管理器", "type": "combo", "value": "win+e", "icon": "folder"},
+        {"id": "b14", "label": "新标签", "type": "combo", "value": "ctrl+t", "icon": "plusCircle"},
+        {"id": "b15", "label": "关标签", "type": "combo", "value": "ctrl+w", "icon": "xSquare"},
+        {"id": "b16", "label": "Tab", "type": "key", "value": "tab", "icon": ""},
+        {"id": "b17", "label": "桌面", "type": "combo", "value": "win+d", "icon": ""},
+        {"id": "b18", "label": "Alt+Tab", "type": "combo", "value": "alt+tab", "icon": "", "special": "altTab"},
+    ]},
+    {"id": "p3", "name": "光标移动", "locked": True, "buttons": [
+        {"id": "b19", "label": "Home", "type": "key", "value": "home", "icon": "home"},
+        {"id": "b20", "label": "↑", "type": "key", "value": "up", "icon": "arrowLeft", "dir": "up"},
+        {"id": "b21", "label": "End", "type": "key", "value": "end", "icon": "cornerUpRight"},
+        {"id": "b22", "label": "←", "type": "key", "value": "left", "icon": "arrowLeft", "dir": "left", "special": "caretLR"},
+        {"id": "b23", "label": "↓", "type": "key", "value": "down", "icon": "arrowLeft", "dir": "down"},
+        {"id": "b24", "label": "→", "type": "key", "value": "right", "icon": "arrowLeft", "dir": "right", "special": "caretLR"},
+        {"id": "b25", "label": "Del", "type": "key", "value": "delete", "icon": ""},
+        {"id": "b26", "label": "PgUp", "type": "key", "value": "pageup", "icon": ""},
+        {"id": "b27", "label": "PgDn", "type": "key", "value": "pagedown", "icon": ""},
+    ]},
+]
+
+def load_keypages() -> tuple:
+    """读 keypages.json, 缺失/损坏回退内置默认。返回 (pages, is_default)"""
+    try:
+        with open(KEYPAGES_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list) and data:
+            return data, False
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        log(f"keypages.json 解析失败: {e}")
+    return json.loads(json.dumps(DEFAULT_KEYPAGES)), True   # 深拷贝, 防调用方改到常量
+
 PORT = int(os.environ.get("KZQ_PORT", "9721"))
 DRY = os.environ.get("KZQ_DRYRUN") == "1"
 NO_BROWSER = os.environ.get("KZQ_NO_BROWSER") == "1"
@@ -1356,8 +1411,10 @@ def do_cmd(cmd: str, data: dict = None) -> str:
 
 
 # ---------------------------------------------------------------- 自定义按钮
+# custom.json 仅余一个用途: 学习档案合并其中的 focus_pos 字段(见 _load_profiles)。
+# 自定义键 UI(QR 表单/更多页按钮)已下线, 执行接口随之下线。
 def load_customs() -> list:
-    """读 custom.json: [{"name":.., "type":"run|combo|url", "value":..}, ...] 每次现读, 改完即生效"""
+    """读 custom.json: [{"name":.., "type":"run|combo|url", "value":.., "focus_pos":..}, ...] 每次现读"""
     try:
         with open(CUSTOM_FILE, encoding="utf-8") as f:
             data = json.load(f)
@@ -1369,46 +1426,255 @@ def load_customs() -> list:
         return []
 
 
-CUSTOM_KEY_RE = re.compile(
-    r"^(ctrl|alt|shift|win|left|right|up|down|enter|esc|tab|space|backspace|[a-z0-9]|f(?:[1-9]|1[0-2]))$")
+def _icon_ok(icon: str) -> bool:
+    """图标字段合法: lottie 白名单名 或 /favicons/ 落盘 favicon 路径"""
+    return not icon or icon in KEY_ICON_WHITELIST \
+        or bool(re.match(r"^/favicons/[0-9a-f]{10}\.(ico|png|jpg|svg|gif)$", icon))
 
 
-def custom_combo(spec: str) -> None:
-    keys = [k.strip().lower() for k in str(spec).split("+") if k.strip()]
-    if not keys:
-        raise ValueError("自定义组合键为空")
-    for k in keys:
-        if not CUSTOM_KEY_RE.match(k):
-            raise ValueError(f"自定义组合键不合法: {k}")
-    if DRY:
-        log(f"DRYRUN 自定义组合键 {'+'.join(keys)}")
-    else:
-        pyautogui.hotkey(*keys)
-        log(f"自定义组合键 {'+'.join(keys)}")
+KEY_ICON_WHITELIST = {
+    "checkBox", "copy", "clipboard", "scissors", "rotateCcw", "zoomIn", "save", "crop", "refreshCcw",
+    "searchToX", "folder", "plusCircle", "xSquare", "home", "cornerUpRight", "arrowLeft",
+    "mousePointer", "command", "mapPin", "monitor", "lock", "moon", "power", "volume",
+    "skipForward", "skipBack", "trash", "playPause", "columns", "maximize2", "crosshair",
+    "cornerUpLeft", "tv", "radio", "mic", "sun", "globe", "externalLink",
+}
+
+# 常用键面板按键白名单: 比 CUSTOM_KEY_RE 多覆盖单键导航键(home/end/delete/pageup/pagedown 等)
+KEYPAGE_KEY_RE = re.compile(
+    r"^(ctrl|alt|shift|win|left|right|up|down|enter|esc|tab|space|backspace|home|end|delete"
+    r"|pageup|pagedown|insert|printscreen|[a-z0-9]|f(?:[1-9]|1[0-2]))$")
 
 
-def run_custom(name: str) -> str:
-    for item in load_customs():
-        if item.get("name") == name:
-            typ = str(item.get("type") or "run")
-            val = str(item.get("value") or "")
-            if typ == "combo":
-                custom_combo(val)
-                return f"{name}: 组合键 {val}"
+def save_keypages(pages) -> dict:
+    """常用键面板整包保存(QR 页编辑器): 校验后原子写 keypages.json 并 touch index.html
+    (mtime 联动手机端 ver 轮询自动刷新)。
+    locked 保护: 内置 3 页不可删页/不可删按钮; locked 默认按钮的 special/dir 钩子以 DEFAULT 为准。"""
+    if not isinstance(pages, list) or not (1 <= len(pages) <= 6):
+        raise ValueError("页数需为 1~6")
+    defaults = {p["id"]: p for p in DEFAULT_KEYPAGES}
+    seen_page_ids = set()
+    out = []
+    for pi, page in enumerate(pages):
+        if not isinstance(page, dict):
+            raise ValueError("页面格式错误")
+        pid = str(page.get("id") or "").strip()[:16]
+        name = str(page.get("name") or "").strip()
+        if not name or len(name) > 12:
+            raise ValueError("页名需为 1~12 字")
+        if not pid:
+            pid = f"u{pi}{secrets.token_hex(3)}"
+        if pid in seen_page_ids:
+            raise ValueError(f"页面 id 重复: {pid}")
+        seen_page_ids.add(pid)
+        locked = bool(page.get("locked"))
+        if pid in defaults and not locked:
+            raise ValueError(f"内置页 {pid} 不可取消锁定")
+        buttons = page.get("buttons")
+        if not isinstance(buttons, list):
+            raise ValueError(f"页 {name} 按钮格式错误")
+        if not (1 <= len(buttons) <= 9):
+            raise ValueError(f"页 {name} 需为 1~9 个按钮")
+        default_btns = {b["id"]: b for b in defaults[pid]["buttons"]} if pid in defaults else {}
+        if pid in defaults and len(buttons) < len(default_btns):
+            # 内置页保护 = 不可删页/不可减量; 按钮可与其它页交换流动(QR 编辑器拖拽), 行为钩子按 id 跟随
+            raise ValueError(f"内置页 {name} 按钮数不可少于默认的 {len(default_btns)} 个(不可删除)")
+        out_buttons = []
+        seen_btn_ids = set()
+        for b in buttons:
+            if not isinstance(b, dict):
+                raise ValueError("按钮格式错误")
+            bid = str(b.get("id") or "").strip()[:16] or f"{pid}:{secrets.token_hex(3)}"
+            if bid in seen_btn_ids:
+                raise ValueError(f"按钮 id 重复: {bid}")
+            seen_btn_ids.add(bid)
+            label = str(b.get("label") or "").strip()
+            if not label or len(label) > 12:
+                raise ValueError(f"按钮名需为 1~12 字: {label!r}")
+            typ = str(b.get("type") or "")
+            val = str(b.get("value") or "").strip()
             if typ == "url":
-                if DRY:
-                    log(f"DRYRUN 打开网页 {val}")
-                else:
-                    log(f"打开网页 {val}")
-                    os.startfile(val)
-                return f"{name}: 已打开网页"
-            if DRY:
-                log(f"DRYRUN 运行 {val}")
+                # 网址按钮: 点击经 /api/openurl 在电脑默认浏览器打开; 只认 http/https(不 lower, 保留路径大小写)
+                if len(val) > 200 or not re.match(r"^https?://\S+$", val):
+                    raise ValueError(f"网址需为 http(s):// 开头的合法地址: {val!r}")
+                icon = str(b.get("icon") or "")
+                if not _icon_ok(icon):
+                    raise ValueError(f"图标不在白名单: {icon}")
+                out_buttons.append({"id": bid, "label": label, "type": "url", "value": val, "icon": icon})
+                continue
+            val = val.lower()
+            keys = [k.strip() for k in val.split("+") if k.strip()]
+            if typ == "combo":
+                if len(keys) < 2:
+                    raise ValueError(f"组合键至少两个键: {val}")
+            elif typ == "key":
+                if len(keys) != 1:
+                    raise ValueError(f"单键只填一个键: {val}")
             else:
-                log(f"运行 {val}")
-                subprocess.Popen(val, shell=True)
-            return f"{name}: 已启动"
-    raise ValueError(f"自定义命令不存在: {name}")
+                raise ValueError(f"未知按钮类型: {typ}")
+            for k in keys:
+                if not KEYPAGE_KEY_RE.match(k):
+                    raise ValueError(f"按键不合法: {k}")
+            val = "+".join(keys)
+            icon = str(b.get("icon") or "")
+            if not _icon_ok(icon):
+                raise ValueError(f"图标不在白名单: {icon}")
+            nb = {"id": bid, "label": label, "type": typ, "value": val, "icon": icon}
+            if bid in default_btns:
+                # locked 默认按钮: special/dir 钩子服务端说了算, 不接受客户端篡改
+                for hook in ("special", "dir"):
+                    if hook in default_btns[bid]:
+                        nb[hook] = default_btns[bid][hook]
+            out_buttons.append(nb)
+        out.append({"id": pid, "name": name, "locked": locked, "buttons": out_buttons})
+    for pid in defaults:
+        if pid not in seen_page_ids:
+            raise ValueError(f"内置页不可删除: 缺 {pid}")
+    tmp = KEYPAGES_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, KEYPAGES_FILE)
+    try:
+        os.utime(STATIC / "index.html")   # mtime 联动: 手机端 ver 轮询自动重载新面板
+    except Exception:
+        pass
+    log(f"keypages.json 已保存 (共 {len(out)} 页)")
+    return {"ok": True, "msg": "已保存", "pages": out}
+
+
+URL_RE = re.compile(r"^https?://\S{1,200}$")
+
+
+def api_openurl(data: dict) -> dict:
+    """网址按钮: 在电脑默认浏览器打开 URL(手机当遥控器)。严格限定 http/https scheme——
+    不用 os.startfile(对本地路径会执行文件), webbrowser.open 对非 URL 是无害拒绝。"""
+    url = str(data.get("url") or "").strip()
+    if not URL_RE.match(url):
+        raise ValueError("网址需为 http(s):// 开头的合法地址")
+    if DRY:
+        log(f"DRYRUN 打开网页 {url}")
+    else:
+        webbrowser.open(url)
+        log(f"打开网页: {url}")
+    return {"ok": True, "msg": "已打开网页"}
+
+
+# ---------------------------------------------------------------- 网址识别 (标题 + favicon)
+FAVICON_DIR = STATIC / "favicons"
+URLINFO_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+# 反爬站抓不到 <title> 时按 host 兜底命名
+_HOST_FALLBACK_NAMES = [
+    ("douyin", "抖音"), ("iesdouyin", "抖音"), ("tiktok", "TikTok"),
+    ("gmail", "Gmail"), ("mail.google", "Gmail"), ("google", "Google"),
+    ("github", "GitHub"), ("youtube", "YouTube"), ("bilibili", "哔哩哔哩"),
+    ("zhihu", "知乎"), ("weibo", "微博"), ("taobao", "淘宝"), ("jd", "京东"),
+    ("pinduoduo", "拼多多"), ("aliyun", "阿里云"), ("baidu", "百度"),
+    ("chatgpt", "ChatGPT"), ("openai", "OpenAI"), ("notion", "Notion"),
+    ("twitter", "X"), ("x.com", "X"), ("facebook", "Facebook"), ("instagram", "Instagram"),
+]
+# 特定站点的官方 favicon 源(页面本身抓不到/被墙时)
+_HOST_ICON_HINTS = {
+    "gmail": "https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico",
+    "mail.google": "https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico",
+    "drive.google": "https://ssl.gstatic.com/docs/doclist/images/drive_2022q3_32dp.png",
+    "docs.google": "https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico",
+    "sheets.google": "https://ssl.gstatic.com/docs/spreadsheets/favicon3.ico",
+}
+# SSRF 防护: 服务器代抓 URL 前拒绝解析到本机/内网/链路本地的域名
+_PRIVATE_NETS = [ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "0.0.0.0/8", "100.64.0.0/10", "::1/128", "fc00::/7", "fe80::/10")]
+
+
+def _assert_public_host(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower()
+    if not host or host == "localhost":
+        raise ValueError("不允许抓取本机/内网地址")
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        raise ValueError("域名解析失败")
+    for info in infos:
+        try:
+            ipo = ipaddress.ip_address(str(info[4][0]).split("%")[0])
+        except ValueError:
+            continue
+        if ipo.is_private or ipo.is_loopback or ipo.is_link_local or ipo.is_reserved \
+                or any(ipo in n for n in _PRIVATE_NETS):
+            raise ValueError("不允许抓取本机/内网地址")
+    return host
+
+
+def _http_get(url: str, timeout: float = 5.0, max_bytes: int = 500_000) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": URLINFO_UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(max_bytes)
+
+
+def api_urlinfo(data: dict) -> dict:
+    """网址识别: 抓页面提取 <title> + favicon, 图标落盘 static/favicons/{md5}.ext 供手机按钮显示。
+    反爬站(抖音等)拿不到 HTML 标题时用常用站名映射兜底; favicon 三级兜底链:
+    <link icon> → 站点 /favicon.ico → icons.duckduckgo.com/ip3/{host}.ico (Gmail 用 gstatic 官方图标)。"""
+    url = str(data.get("url") or "").strip()
+    if len(url) > 200 or not re.match(r"^https?://\S+$", url):
+        raise ValueError("网址需为 http(s):// 开头的合法地址")
+    host = _assert_public_host(url)
+    title, icon_href = "", ""
+    try:
+        raw = _http_get(url)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("gbk", "ignore")
+        m = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
+        if m:
+            title = html.unescape(re.sub(r"\s+", " ", m.group(1))).strip()[:24]
+        for lm in re.finditer(r"<link[^>]+>", text, re.I):
+            tag = lm.group(0)
+            if re.search(r'rel=["\'][^"\']*icon', tag, re.I) and not re.search(r"apple", tag, re.I):
+                hm = re.search(r"href=[\"']([^\"']+)[\"']", tag, re.I)
+                if hm:
+                    icon_href = urljoin(url, html.unescape(hm.group(1)))
+                    if ".svg" not in icon_href.lower():
+                        break   # 优先非 svg 的位图图标
+    except Exception as e:
+        log(f"urlinfo 页面抓取失败: {e}")
+    # 标题兜底: 反爬站抓不到 title 时用常用站名映射, 再退 hostname
+    if not title:
+        for key, name in _HOST_FALLBACK_NAMES:
+            if key in host:
+                title = name
+                break
+        else:
+            title = host
+    # favicon 三级兜底链
+    candidates = []
+    if icon_href:
+        candidates.append(icon_href)
+    candidates.append(f"{urlparse(url).scheme}://{urlparse(url).netloc}/favicon.ico")
+    candidates.append(f"https://icons.duckduckgo.com/ip3/{host}.ico")
+    for key, hint in _HOST_ICON_HINTS.items():
+        if key in host:
+            candidates.insert(0, hint)   # Gmail 等特例: 官方图标最准
+    icon_path = ""
+    for cu in candidates:
+        try:
+            _assert_public_host(cu)
+            fraw = _http_get(cu, timeout=4.0, max_bytes=300_000)
+            if len(fraw) < 64:   # 太小: 多半是占位/错误页
+                continue
+            m = re.search(r"\.(ico|png|jpe?g|svg|gif)(?:[?#]|$)", cu.lower())
+            ext = "." + (m.group(1).replace("jpeg", "jpg") if m else "ico")
+            FAVICON_DIR.mkdir(exist_ok=True)
+            fname = hashlib.md5(url.encode()).hexdigest()[:10] + ext
+            (FAVICON_DIR / fname).write_bytes(fraw)
+            icon_path = "/favicons/" + fname
+            break
+        except Exception:
+            continue
+    if not title and not icon_path:
+        raise ValueError("识别失败：页面无响应或抓不到标题(可手填名称)")
+    return {"ok": True, "title": title[:12], "icon": icon_path}
 
 
 # ---------------------------------------------------------------- 聚焦输入框
@@ -5274,8 +5540,12 @@ def handle_api(path: str, data: dict):
         return api_remote(data)
     if path == "/api/cmd":
         return do_cmd(str(data.get("cmd", "")), data)
-    if path == "/api/custom":
-        return run_custom(str(data.get("name", "")))
+    if path == "/api/keypages_save":
+        return save_keypages(data.get("pages"))
+    if path == "/api/openurl":
+        return api_openurl(data)
+    if path == "/api/urlinfo":
+        return api_urlinfo(data)
     raise ValueError(f"未知接口: {path}")
 
 
@@ -5305,16 +5575,442 @@ def qr_page() -> str:
     # 主二维码 = http 口(扫码直落 http 页, 无证书警告); 点🎤确认后自动切换 https 采集(前端 confirm 处理)
     url = f"http://{lan}:{PORT}/?t={TOKEN}"
     svg = qr_svg(url) if HAS_QR else ""
+    icon_js = """<script>
+(function () {
+  // useanimations 图标挂载(本地 lottie + /anims JSON, 描边重着色): 失败保留 emoji 兜底
+  // qrMountIcons(root) 供动态渲染(常用键编辑器锁定徽标)复用
+  function recolor(n, c) {
+    if (Array.isArray(n)) return n.forEach(x => recolor(x, c));
+    if (n && typeof n === 'object') {
+      if ((n.ty === 'st' || n.ty === 'fl') && n.c && Array.isArray(n.c.k)) n.c.k = c;
+      Object.values(n).forEach(x => recolor(x, c));
+    }
+  }
+  window.qrMountIcons = function (root) {
+    (root || document).querySelectorAll('[data-anim]').forEach(async el => {
+      if (el._mounted) return;
+      el._mounted = true;
+      try {
+        if (!window.lottie) return;
+        const r = await fetch('/anims/' + el.dataset.anim + '.json');
+        if (!r.ok) return;
+        const d = await r.json();
+        const lock = el.classList.contains('kp-lockico');
+        recolor(d, lock ? [1.0, 0.77, 0.42, 1] : [0.80, 0.84, 0.92, 1]);
+        el.textContent = '';
+        el.classList.add('live');
+        const a = lottie.loadAnimation({ container: el, renderer: 'svg', loop: !lock, autoplay: true, animationData: d });
+        a.setSpeed(0.9);
+      } catch (e) { el._mounted = false; }
+    });
+  };
+  qrMountIcons(document);
+})();
+</script>"""
+    kp_editor_js = r"""<script>
+const KP_TOKEN = '__TOKEN__';
+const KP_COMBOS = ['ctrl+a','ctrl+c','ctrl+v','ctrl+x','ctrl+z','ctrl+y','ctrl+f','ctrl+s','ctrl+p',
+'ctrl+t','ctrl+w','ctrl+n','ctrl+l','ctrl+enter','ctrl+shift+t','ctrl+shift+n','ctrl+shift+esc',
+'ctrl+alt+delete','alt+tab','alt+f4','alt+left','alt+right','win+d','win+e','win+l','win+m',
+'win+r','win+s','win+shift+s','win+tab','f5','f11','f12'];
+let kpPages = [];
+const kpEsc = s => String(s ?? '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+async function kpLoad() {
+  try {
+    const r = await fetch('/api/keypages?t=' + encodeURIComponent(KP_TOKEN));
+    const j = await r.json();
+    if (j && j.ok && Array.isArray(j.pages)) { kpPages = j.pages; kpRender(); }
+    else document.getElementById('kpEditor').innerHTML = '<p class="dim">加载失败</p>';
+  } catch (e) { document.getElementById('kpEditor').innerHTML = '<p class="dim">加载失败</p>'; }
+}
+function kpRender() {
+  const box = document.getElementById('kpEditor');
+  box.innerHTML = '<div class="kp-grid">' + kpPages.map((p, pi) => {
+    const badge = p.locked ? '<span class="badge blue"><span class="kp-lockico" data-anim="lock"></span>内置锁定</span>' : '<span class="badge">自定义</span>';
+    const del = p.locked ? '' : `<button class="kp-x" data-act="delpage" data-pi="${pi}" title="删除该页">✕</button>`;
+    const rows = p.buttons.map((b, bi) => {
+      const ed = !p.locked;
+      const armed = capActive && capActive.pi === pi && capActive.bi === bi;
+      const isUrl = b.type === 'url';
+      const cap = ed && !isUrl
+        ? `<button class="kp-cap${armed ? ' armed' : ''}" data-act="cap" data-pi="${pi}" data-bi="${bi}" title="捕获：点击后直接按下键盘组合键自动填入"><svg class="cap-i" viewBox="0 0 24 24" width="12" height="12"><circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>${armed ? (capHeld || '按下组合键…') : '捕获'}</span></button>`
+        : '';
+      return `<div class="kp-row${ed ? '' : ' ro'}" data-pi="${pi}" data-bi="${bi}">
+        <div class="kp-line">
+          <span class="kp-drag" title="整行可拖拽：换位/跨页">≡</span>
+          ${ed
+            ? `<select class="kp-ty" data-act="type" data-pi="${pi}" data-bi="${bi}" title="按钮类型">
+                 <option value="combo"${b.type === 'combo' ? ' selected' : ''}>组合</option>
+                 <option value="key"${b.type === 'key' ? ' selected' : ''}>单键</option>
+                 <option value="url"${isUrl ? ' selected' : ''}>网址</option>
+               </select>
+               <input class="kp-l" data-act="label" data-pi="${pi}" data-bi="${bi}" value="${kpEsc(b.label)}" maxlength="12" placeholder="名称">
+               <button class="kp-x sm" data-act="delbtn" data-pi="${pi}" data-bi="${bi}" title="删除按钮">✕</button>`
+            : `<b class="kp-l">${kpEsc(b.label)}</b>`}
+        </div>
+        <div class="kp-line">
+          ${ed
+            ? `<input class="kp-v" data-act="value" data-pi="${pi}" data-bi="${bi}" value="${kpEsc(b.value)}" maxlength="60" ${isUrl ? 'placeholder="https://…"' : 'list="kpComboList" placeholder="点捕获，或下拉/手输"'}>`
+            : `<code class="kp-v">${kpEsc(b.value)}</code>`}
+          ${ed && isUrl
+            ? `${b.icon && b.icon.startsWith('/') ? `<img class="kp-favp" src="${kpEsc(b.icon)}" alt="">` : ''}<button class="kp-cap" data-act="identify" data-pi="${pi}" data-bi="${bi}" title="抓取网页标题和图标自动填入">识别</button>`
+            : ''}
+          ${cap}
+        </div>
+      </div>`;
+    }).join('');
+    const addBtn = (!p.locked && p.buttons.length < 9) ? `<button class="kp-btn sm" data-act="addbtn" data-pi="${pi}">＋ 按钮</button>` : '';
+    return `<div class="grp kp-page" data-pg="${pi}">
+      <div class="grp-head">${badge}
+        <input class="kp-name" data-act="pname" data-pi="${pi}" value="${kpEsc(p.name)}" maxlength="12">
+        <button class="kp-mv" data-act="pgup" data-pi="${pi}" ${pi === 0 ? 'disabled' : ''} title="页上移">↑</button>
+        <button class="kp-mv" data-act="pgdn" data-pi="${pi}" ${pi === kpPages.length - 1 ? 'disabled' : ''} title="页下移">↓</button>
+        ${del}
+      </div>
+      <div class="kp-btnlist">${rows}</div>
+      <div class="kp-foot">${addBtn}<span class="cnt">${p.buttons.length}/9 键${p.locked ? ' · 只读，可拖拽换位' : ' · 整行可拖拽跨页'}</span></div>
+    </div>`;
+  }).join('') + '</div>' + '<datalist id="kpComboList">' + KP_COMBOS.map(c => `<option value="${c}">`).join('') + '</datalist>';
+  if (window.qrMountIcons) qrMountIcons(box);   // 锁定徽标等动态图标挂载
+  document.getElementById('kpAddPage').style.display = kpPages.length < 6 ? '' : 'none';
+}
+document.getElementById('kpEditor').addEventListener('input', e => {
+  const t = e.target, a = t.dataset.act;
+  if (!a) return;
+  const p = kpPages[+t.dataset.pi];
+  if (!p) return;
+  if (a === 'pname') { p.name = t.value; }
+  if (a === 'label') { p.buttons[+t.dataset.bi].label = t.value; }
+  if (a === 'value') { p.buttons[+t.dataset.bi].value = t.value; }
+});
+document.getElementById('kpEditor').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.act === 'type') {   // 切换类型: 重渲染以变形值输入(网址隐藏捕获/下拉)
+    const b = kpPages[+t.dataset.pi].buttons[+t.dataset.bi];
+    if (b) { b.type = t.value; kpRender(); }
+  }
+});
+// ---- 指针拖拽: 整行/整卡任意位置按下拖动(输入框内点击仍是编辑, 移动超 6px 才算拖) ----
+// 按钮=拖到任何目标行与它交换(同页=排序, 跨页=互换所属页); 拖到目标页卡空白=追加页尾
+// 页=整张卡拖动, 拖到另一张卡上=占据它的位置。≡ 仅视觉提示。
+const kpEd = document.getElementById('kpEditor');
+let kpPD = null;          // pointerdown 候选
+let kpDrag = null;        // 激活中的拖拽 {type,pi,bi,el,ghost,drop}
+let capActive = null;     // 捕获中 {pi,bi}
+let kpDraggedAt = 0;      // 拖完抑制误点击
+function kpGhostKill() {
+  if (kpDrag && kpDrag.ghost) kpDrag.ghost.remove();
+  kpEd.querySelectorAll('.drag-src,.drag-over').forEach(el => el.classList.remove('drag-src', 'drag-over'));
+  document.body.classList.remove('kp-noselect');
+}
+kpEd.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.target.closest('button, select, input')) return;   // 按钮/下拉/输入保住点击
+  const row = e.target.closest('.kp-row');
+  const card = e.target.closest('.kp-page');
+  if (row) kpPD = { type: 'btn', pi: +row.dataset.pi, bi: +row.dataset.bi, sx: e.clientX, sy: e.clientY, el: row };
+  else if (card) kpPD = { type: 'page', pi: +card.dataset.pg, sx: e.clientX, sy: e.clientY, el: card };
+});
+document.addEventListener('pointermove', e => {
+  if (!kpPD) return;
+  if (!kpDrag) {
+    if (Math.hypot(e.clientX - kpPD.sx, e.clientY - kpPD.sy) < 6) return;   // 位移阈值: 点击仍是点击
+    kpDrag = { type: kpPD.type, pi: kpPD.pi, bi: kpPD.bi, el: kpPD.el, drop: null };
+    const ghost = kpPD.el.cloneNode(true);
+    ghost.className += ' kp-ghost';
+    ghost.style.width = kpPD.el.offsetWidth + 'px';
+    document.body.appendChild(ghost);
+    kpDrag.ghost = ghost;
+    kpPD.el.classList.add('drag-src');
+    document.body.classList.add('kp-noselect');
+    if (document.activeElement) document.activeElement.blur();   // 从输入框起拖: 释放焦点
+  }
+  e.preventDefault();
+  const g = kpDrag.ghost;
+  g.style.left = (e.clientX + 10) + 'px';
+  g.style.top = (e.clientY + 8) + 'px';
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  kpEd.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+  kpDrag.drop = null;
+  if (!under) return;
+  if (kpDrag.type === 'btn') {
+    const row = under.closest('.kp-row');
+    const card = under.closest('.kp-page');
+    if (row && row !== kpDrag.el) {
+      const tpi = +row.dataset.pi;
+      row.classList.add('drag-over');
+      kpDrag.drop = { mode: 'swap', tpi, tbi: +row.dataset.bi };
+    } else if (card && +card.dataset.pg !== kpDrag.pi) {
+      const tpi = +card.dataset.pg;
+      if (kpPages[tpi].locked || kpPages[tpi].buttons.length >= 9) return;   // 不可拖入锁定页/已满页
+      card.classList.add('drag-over');
+      kpDrag.drop = { mode: 'append', tpi };
+    }
+  } else {
+    const card = under.closest('.kp-page');
+    if (card && +card.dataset.pg !== kpDrag.pi) {
+      card.classList.add('drag-over');
+      kpDrag.drop = { mode: 'page', tpi: +card.dataset.pg };
+    }
+  }
+}, true);
+document.addEventListener('pointerup', e => {
+  const st = kpDrag;
+  kpPD = null;
+  if (!st) return;
+  kpGhostKill();
+  kpDrag = null;
+  kpDraggedAt = Date.now();
+  const d = st.drop;
+  if (!d) return;   // 无有效落点: 取消
+  if (st.type === 'btn') {
+    const src = kpPages[st.pi];
+    if (d.mode === 'swap') {          // 拖到任何目标行=与该按钮交换(同页=排序, 跨页=互换所属页)
+      const tgt = kpPages[d.tpi];
+      const a = src.buttons[st.bi];
+      src.buttons[st.bi] = tgt.buttons[d.tbi];
+      tgt.buttons[d.tbi] = a;
+    } else {                             // append: 拖到页卡空白=追加页尾
+      const tgt = kpPages[d.tpi];
+      const [m] = src.buttons.splice(st.bi, 1);
+      tgt.buttons.push(m);
+    }
+    kpRender();
+  } else if (d.mode === 'page') {     // 页拖到另一张卡=占据它的位置
+    const tpi = d.tpi;
+    const [pg] = kpPages.splice(st.pi, 1);
+    kpPages.splice(tpi, 0, pg);
+    kpRender();
+  }
+}, true);
+document.addEventListener('pointercancel', () => { kpPD = null; if (kpDrag) { kpGhostKill(); kpDrag = null; } });
+// ---- 按键捕获: 点 🔑 后按键盘, 实时显示当前按住的组合, 松开最终键才算填入完成; Esc 取消 ----
+const KP_KEYMAP = { arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', ' ': 'space' };
+let capHeld = '';        // 当前按住的组合实时串(含末键)
+let capFinal = '';       // 已按下的非修饰键: 松开它才提交
+function capModsStr(e) {
+  const mods = [];
+  if (e.ctrlKey) mods.push('ctrl');
+  if (e.altKey) mods.push('alt');
+  if (e.shiftKey) mods.push('shift');
+  if (e.metaKey) mods.push('win');
+  return mods;
+}
+function capMapKey(e) {
+  let k = e.key.toLowerCase();
+  return KP_KEYMAP[k] || k;
+}
+function capShow(text) {
+  const btn = kpEd.querySelector('.kp-cap.armed');
+  if (btn) btn.textContent = text;
+}
+document.addEventListener('keydown', e => {
+  if (!capActive) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === 'Escape') { capActive = null; capHeld = capFinal = ''; kpRender(); return; }
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) {   // 修饰键: 实时刷新按住显示
+    capHeld = capModsStr(e).join('+') + (capFinal ? '+' + capFinal : '') + (capFinal ? '' : '+…');
+    capShow(capHeld);
+    return;
+  }
+  const k = capMapKey(e);
+  const ok = /^[a-z0-9]$/.test(k) || /^(enter|tab|backspace|delete|home|end|pageup|pagedown|insert|printscreen)$/.test(k) || /^f([1-9]|1[0-2])$/.test(k);
+  if (!ok) return;
+  capFinal = k;
+  capHeld = [...capModsStr(e), capFinal].join('+');
+  capShow(capHeld);   // 实时显示: 松开该键才提交
+}, true);
+document.addEventListener('keyup', e => {
+  if (!capActive) return;
+  if (capFinal && capMapKey(e) === capFinal) {   // 松开最终键: 提交填入
+    e.preventDefault();
+    const b = kpPages[capActive.pi] && kpPages[capActive.pi].buttons[capActive.bi];
+    if (b) b.value = capHeld;
+    capActive = null; capHeld = capFinal = '';
+    kpRender();
+    return;
+  }
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key) && !capFinal) {   // 只按了修饰键又全松开: 复位提示
+    capHeld = '';
+    capShow('● 按下组合键…');
+  }
+}, true);
+document.addEventListener('pointerdown', e => {
+  if (capActive && !e.target.closest('[data-act="cap"]')) { capActive = null; kpRender(); }
+}, true);
+kpEd.addEventListener('click', e => {
+  if (Date.now() - kpDraggedAt < 300) return;   // 拖拽刚结束: 吞掉误点击
+  const t = e.target.closest('[data-act]');
+  if (!t) return;
+  const a = t.dataset.act, pi = +t.dataset.pi, bi = +t.dataset.bi || 0;
+  const p = kpPages[pi];
+  if (!p) return;
+  if (a === 'cap') { capActive = capActive && capActive.pi === pi && capActive.bi === bi ? null : { pi, bi }; capHeld = capFinal = ''; kpRender(); }
+  if (a === 'identify') {
+    const b = p.buttons[bi];
+    const url = (b.value || '').trim();
+    if (!/^https?:\/\//.test(url)) { alert('先填合法网址(https://…)'); return; }
+    const smartCut = (t, n = 12) => {   // 英文按单词边界截, 尾部装饰符(·-—|)剥掉; 中文按字数
+      if (t.length <= n) return t;
+      if (!t.includes(' ')) return t.slice(0, n);
+      let out = '';
+      for (const w of t.split(/\s+/)) {
+        if ((out + ' ' + w).trim().length > n) break;
+        out = (out + ' ' + w).trim();
+      }
+      return (out.replace(/[·\-–—|,，]+$/u, '').trim() || t.slice(0, n));
+    };
+    t.disabled = true; t.textContent = '识别中…';
+    fetch('/api/urlinfo', {method:'POST', headers:{'Content-Type':'application/json','X-Token':KP_TOKEN}, body: JSON.stringify({url})})
+      .then(r => r.json()).then(j => {
+        if (!j.ok) { alert(j.error || '识别失败'); t.disabled = false; t.textContent = '识别'; return; }
+        if (j.title && (!b.label || confirm(`将名称设为「${smartCut(j.title)}」？`))) b.label = smartCut(j.title);
+        if (j.icon) b.icon = j.icon;
+        kpRender();
+      })
+      .catch(() => { alert('识别失败'); t.disabled = false; t.textContent = '识别'; });
+  }
+  if (a === 'addbtn') { p.buttons.push({id:'', label:'', type:'combo', value:'', icon:''}); kpRender(); }
+  if (a === 'delbtn') { if (confirm(`删除按钮「${p.buttons[bi].label || bi + 1}」？`)) { p.buttons.splice(bi, 1); kpRender(); } }
+  if (a === 'pgup' && pi > 0) { [kpPages[pi-1], kpPages[pi]] = [kpPages[pi], kpPages[pi-1]]; kpRender(); }
+  if (a === 'pgdn' && pi < kpPages.length-1) { [kpPages[pi+1], kpPages[pi]] = [kpPages[pi], kpPages[pi+1]]; kpRender(); }
+  if (a === 'delpage') { if (confirm(`删除页面「${p.name}」？`)) { kpPages.splice(pi, 1); kpRender(); } }
+});
+document.getElementById('kpAddPage').onclick = () => {
+  if (kpPages.length >= 6) return;
+  kpPages.push({id:'', name:'新页面', locked:false, buttons:[{id:'', label:'', type:'combo', value:'', icon:''}]});
+  kpRender();
+};
+document.getElementById('kpSave').onclick = async () => {
+  const body = {pages: kpPages.map(p => ({
+    id: p.id || '', name: (p.name || '').trim(), locked: !!p.locked,
+    buttons: p.buttons.map(b => {
+      if (b.type === 'url') return {id: b.id || '', label: (b.label || '').trim(), type: 'url',
+        value: (b.value || '').trim(), icon: b.icon || ''};   // 网址: 不 lower 保留路径大小写
+      const keys = (b.value || '').trim().toLowerCase().split('+').map(s => s.trim()).filter(Boolean);
+      return {id: b.id || '', label: (b.label || '').trim(), type: b.type === 'key' ? 'key' : 'combo',
+        value: keys.join('+'), icon: b.icon || ''};
+    })
+  }))};
+  const r = await fetch('/api/keypages_save', {method:'POST',
+    headers:{'Content-Type':'application/json','X-Token':KP_TOKEN}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({ok:false, error:'响应异常'}));
+  if (j.ok) { kpPages = j.pages; kpRender(); alert('已保存，手机端将自动刷新'); }
+  else alert(j.error || '保存失败');
+};
+kpLoad();
+</script>""".replace("__TOKEN__", TOKEN)
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>KZQ 连接二维码</title>
-<style>body{{background:#0f1115;color:#e8eaf0;font-family:system-ui;display:flex;flex-direction:column;
-align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px}}svg{{width:min(70vw,320px);
-background:#fff;border-radius:12px;padding:12px}}code{{background:#1c2030;padding:6px 12px;border-radius:8px;
-word-break:break-all;max-width:86vw;text-align:center}}p{{margin:0;color:#9aa3b5;text-align:center}}</style></head><body>
-<h2>KZQ 手机控制台 · 扫码或输入地址</h2>
-{svg}
-<code>{url}</code>
-<p>手机与电脑连同一 Wi-Fi，用手机浏览器扫码打开<br>（🎤 麦克风：点开麦按钮按提示确认即可自动启用）</p>
+<style>
+*{{box-sizing:border-box}}
+body{{background:radial-gradient(1200px 600px at 50% -100px,#1b2030,#0f1115);color:#e8eaf0;
+font-family:system-ui;margin:0;padding:32px 16px;display:flex;justify-content:center}}
+.wrap{{width:min(720px,100%);display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}}
+h1{{margin:0;font-size:24px;letter-spacing:1px}}
+h3{{margin:26px 0 2px;font-size:15px;color:#cdd3e0;align-self:flex-start}}
+.sub{{margin:4px 0 0;color:#9aa3b5;font-size:13px}}
+.qr-card{{background:#fff;border-radius:20px;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.45)}}
+.qr-card svg{{width:min(52vw,260px);height:auto;display:block}}
+.qr-card code{{display:block;margin-top:10px;background:#f2f4f9;color:#333;border-radius:8px;padding:6px 10px;
+word-break:break-all;font-size:12px}}
+.connect{{margin:0;color:#9aa3b5;font-size:13px}}
+.feat-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;width:100%}}
+.feat{{background:#171a24;border:1px solid #262b3a;border-radius:14px;padding:14px 10px}}
+.feat .ico{{font-size:26px;margin-bottom:6px}}
+.feat .ico.f-ico{{width:32px;height:32px;margin:0 auto 6px;display:flex;align-items:center;
+justify-content:center;font-size:24px;color:#cdd3e0}}
+.feat .ico.f-ico svg{{width:100%;height:100%}}
+.feat b{{display:block;font-size:14px;margin-bottom:6px}}
+.feat p{{margin:0;color:#9aa3b5;font-size:12px;line-height:1.7}}
+.pgtag{{font-size:11px;color:#6b7386;margin-bottom:6px}}
+.grp{{width:100%;background:#171a24;border:1px solid #262b3a;border-radius:14px;padding:12px 14px;margin-top:8px}}
+.grp-head{{display:flex;align-items:center;gap:8px;margin-bottom:8px}}
+.badge{{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:99px;font-size:12px;
+border:1px solid #3a4054;color:#9aa3b5}}
+.badge.blue{{color:#5b9dff;background:#5b9dff22;border-color:#5b9dff55}}
+.kp-lockico{{width:13px;height:13px;display:inline-flex}}
+.kp-lockico svg{{width:100%;height:100%}}
+.h-ico{{display:inline-flex;width:15px;height:15px;vertical-align:-3px;margin-right:7px;color:#9aa3b5}}
+.h-ico svg{{width:100%;height:100%}}
+.cnt{{color:#6b7386;font-size:12px}}
+.dim{{color:#6b7386;font-size:13px}}
+.kp-btn{{background:#1c2030;color:#cdd3e0;border:1px solid #2a2f40;border-radius:8px;
+padding:8px 18px;font-size:13px;cursor:pointer}}
+.kp-btn.primary{{background:#5b9dff;color:#fff;border-color:#5b9dff}}
+.kp-btn.pulse{{box-shadow:0 0 0 2px #5b9dff66}}
+.kp-btn.sm{{padding:5px 12px;font-size:12px}}
+.kp-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;width:100%}}
+.kp-page{{text-align:left}}
+.kp-page.drag-over{{border-color:#5b9dff;outline:2px dashed #5b9dff66;outline-offset:2px}}
+.kp-name{{flex:1;min-width:0;background:#1c2030;border:1px solid #2a2f40;border-radius:8px;
+color:#e8eaf0;padding:5px 9px;font-size:13px;outline:none}}
+.kp-btnlist{{display:flex;flex-direction:column;gap:6px;border-radius:10px}}
+.kp-btnlist.drag-over{{outline:2px dashed #5b9dff66;outline-offset:2px}}
+.kp-row{{display:flex;flex-direction:column;gap:3px;background:#1c2030;border:1px solid #2a2f40;
+border-radius:8px;padding:6px 8px;cursor:grab}}
+.kp-row.ro{{background:#141720}}
+.kp-row.drag-src{{opacity:.35}}
+.kp-row.drag-over{{border-color:#5b9dff}}
+.kp-ghost{{position:fixed;z-index:999;pointer-events:none;opacity:.92;box-shadow:0 10px 28px rgba(0,0,0,.5)}}
+body.kp-noselect{{user-select:none}}
+.kp-drag{{color:#4a5164;font-size:13px;cursor:grab;user-select:none}}
+.kp-line{{display:flex;gap:6px;align-items:center;min-width:0}}
+.kp-row input{{flex:1;min-width:0;background:#141720;border:1px solid #2a2f40;border-radius:6px;
+color:#e8eaf0;padding:5px 8px;font-size:12px;outline:none}}
+.kp-row input:focus{{border-color:#5b9dff66}}
+.kp-ty{{flex:0 0 54px;background:#141720;color:#9aa3b5;border:1px solid #2a2f40;border-radius:6px;
+padding:5px 3px;font-size:12px;outline:none}}
+.kp-row .kp-l{{flex:1}}
+.kp-row .kp-v{{flex:1;font-family:ui-monospace,Consolas,'Cascadia Mono',monospace;letter-spacing:.3px}}
+.kp-row.ro .kp-l{{color:#e8eaf0;font-size:13px;font-weight:600}}
+.kp-row.ro .kp-v{{color:#9aa3b5;font-size:12px;word-break:break-all}}
+.kp-cap{{flex:none;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;
+border-radius:6px;border:1px solid #3a4054;background:none;color:#9aa3b5;font-size:11px;
+cursor:pointer;white-space:nowrap}}
+.kp-cap .cap-i{{flex:none}}
+.kp-cap:hover{{color:#e8eaf0;border-color:#5b9dff66}}
+.kp-cap.armed{{color:#ff6b6b;border-color:#ff6b6b88;animation:kppulse 1s infinite}}
+.kp-favp{{width:18px;height:18px;border-radius:3px;flex:none}}
+@keyframes kppulse{{50%{{box-shadow:0 0 0 3px #ff6b6b22}}}}
+.kp-mv,.kp-x{{flex:none;width:26px;height:26px;border-radius:7px;border:1px solid #3a4054;
+background:none;color:#6b7386;font-size:12px;cursor:pointer;padding:0}}
+.kp-mv:hover{{color:#e8eaf0}}.kp-x:hover{{color:#ff6b6b;border-color:#ff6b6b55}}
+.kp-foot{{display:flex;align-items:center;gap:8px;margin-top:8px}}
+</style></head><body><div class="wrap">
+<h1>KZQ 手机控制台</h1>
+<p class="sub">手机扫码或输入下方地址 · 连接后秒变电脑遥控器</p>
+<div class="qr-card">{svg}<code>{url}</code></div>
+<p class="connect">手机与电脑连同一 Wi-Fi · <span class="h-ico" data-anim="mic"></span>麦克风：点开麦按钮按提示确认即可自动启用</p>
+<h3><span class="h-ico" data-anim="zap"></span>功能清单</h3>
+<div class="feat-grid">
+  <div class="feat"><div class="ico f-ico" data-anim="mousePointer">🖱</div><b>触控板</b><p>滑动移动光标 · 点按=左键<br>双指=右键 · 双指滑动=滚轮</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="alignJustify">·</div><b>文本输入</b><p>打字/语音实时上屏<br>点文字移动电脑光标<br>退格直删电脑文字</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="tv">🎮</div><b>遥控模式</b><p>方向键焦点导航<br>OK 激活 · 返回关弹窗<br>长按连跳/切标签</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="command">☰</div><b>更多功能</b><p>音量/媒体控制<br>显示器切换/主屏互换<br>睡眠锁屏 · 焦点记忆</p></div>
+</div>
+<h3><span class="h-ico" data-anim="help"></span>快捷操作技巧</h3>
+<div class="feat-grid">
+  <div class="feat"><div class="ico f-ico" data-anim="mousePointer">🖱</div><b>触控板</b><p>滑动移动光标 · 点按=左键<br>双指点按=右键 · 双指滑动=滚动</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="move">🖐</div><b>拖拽模式</b><p>遥控面板开启「拖拽」后<br>按下触控板即拖动窗口/元素<br>点其它地方或再点按钮退出</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="tv">🎮</div><b>遥控 D-Pad</b><p>短按=焦点导航<br>长按 0.5 秒=强制跨区连跳<br>(文本区里也能往外跳)</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="cornerUpLeft">↩</div><b>返回键</b><p>短按=Esc 两段式返回<br>(先关页面弹窗, 再按退上一页)<br>长按 0.6 秒=切换浏览器标签</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="checkBox">🔘</div><b>OK 键</b><p>短按=激活当前元素<br>(选中链接时即打开跳页)<br>长按 0.6 秒=切换应用窗口<br>(Alt+Tab 连跳, 点按=Tab)</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="arrowLeft">←</div><b>←/→ 连发</b><p>常用键第 3 页长按 ← 或 →<br>光标连续移动并自动加速<br>短按仍是一格</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="refreshCcw">🔄</div><b>滚轮收起/展开</b><p>长按滚轮内侧线向外滑=收起<br>收起后轻点凸起或向内拉=展开<br>收起状态触控板更大更干净</p></div>
+  <div class="feat"><div class="ico f-ico" data-anim="mic">·</div><b>麦克风</b><p>点开麦按钮手机变电脑麦克风<br>打字实时上屏, 退格直删电脑文字<br>点文字框任意位置移动电脑光标</p></div>
+</div>
+<h3><span class="h-ico" data-anim="type"></span>常用键面板编辑</h3>
+<p class="connect">与手机端常用键面板实时同步 · 保存后手机 30 秒内自动刷新 · 内置 3 页 <span class="kp-lockico" data-anim="lock"></span> 只读不可删，按钮可拖拽换位（含跨页）</p>
+<div id="kpEditor" style="width:100%"><p class="dim">加载中…</p></div>
+<div style="display:flex;gap:8px;width:100%;justify-content:center">
+  <button id="kpAddPage" class="kp-btn">＋ 新增页</button>
+  <button id="kpSave" class="kp-btn primary">保存全部</button>
+</div>
+</div>
+<script src="/vendor/lottie.min.js"></script>
+{icon_js}
+{kp_editor_js}
 </body></html>"""
 
 
@@ -5367,6 +6063,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, fp.read_bytes(), "application/javascript")
             else:
                 self._send(404, b"not found")
+        elif path.startswith("/favicons/") and re.search(r"\.(ico|png|jpe?g|svg|gif)$", path):
+            fp = FAVICON_DIR / os.path.basename(path)   # basename 防目录穿越
+            if fp.exists():
+                ctype = {".ico": "image/x-icon", ".png": "image/png", ".jpg": "image/jpeg",
+                         ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".gif": "image/gif"}.get(fp.suffix.lower())
+                self._send(200, fp.read_bytes(), ctype or "application/octet-stream")
+            else:
+                self._send(404, b"not found")
         elif path == "/api/ver":
             # 客户端版本自检: 返回 index.html 的 mtime, 手机页面据此自动刷新(不再挂旧版页面)
             if not self._check_token():
@@ -5377,12 +6081,13 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 ver = "0"
             self._send(200, json.dumps({"ok": True, "ver": ver}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-        elif path == "/api/customs":
+        elif path == "/api/keypages":
             if not self._check_token():
-                body = json.dumps({"ok": False, "items": [], "error": "token"}, ensure_ascii=False).encode("utf-8")
+                body = json.dumps({"ok": False, "pages": [], "error": "token"}, ensure_ascii=False).encode("utf-8")
                 self._send(403, body, "application/json; charset=utf-8")
                 return
-            body = json.dumps({"ok": True, "items": load_customs()}, ensure_ascii=False).encode("utf-8")
+            pages, is_default = load_keypages()
+            body = json.dumps({"ok": True, "pages": pages, "default": is_default}, ensure_ascii=False).encode("utf-8")
             self._send(200, body, "application/json; charset=utf-8")
         elif path == "/api/focus_profiles":
             if not self._check_token():

@@ -1,1 +1,7 @@
-[]
+[
+ {
+  "name": "截图",
+  "type": "combo",
+  "value": "win+shift+s"
+ }
+]
