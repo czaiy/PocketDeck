@@ -70,6 +70,12 @@ class NavEngine:
             p = p2 if p2 else p
         return p
 
+    @staticmethod
+    def _short(name: str, n: int = 14) -> str:
+        """toast 文案只留短控件名: 名字超长截断加省略号(坐标/key 不上屏, 全名仍走 label 字段给状态栏)"""
+        name = (name or "").strip()
+        return name[:n] + ("…" if len(name) > n else "")
+
     def _status(self, msg: str = "", **kw: Any) -> dict:
         self.last_msg = msg
         out = {
@@ -288,7 +294,7 @@ class NavEngine:
                             self._apply_moved(res)
                             self.zones = (page.scan(self._cfg()).get("zones") or {})
                             self.last_scan = time.time()
-                            return self._status(f"遥控就绪: {self.current_name or self.zone}")
+                            return self._status(f"遥控就绪: {self._short(self.current_name) or self.zone}")
                         self.engine = "dom"
                         return self._status("已连接网页语义层，但当前页没有可导航控件")
                     except Exception as e:
@@ -313,7 +319,7 @@ class NavEngine:
                 self.current_rect = rect
                 self.current_zone = self.zone
                 self.current_key = f"uia:{self.zone}:{label}:{int((rect or [0])[0])}:{int((rect or [0, 0])[1])}"
-                return self._status(f"遥控就绪(UIA): {label}")
+                return self._status(f"遥控就绪(UIA): {self._short(label)}")
             return self._status("遥控未就绪：网页语义层与 UIA 都没有可用控件", ok=False)
 
     def _candidate_zone_order(self):
@@ -410,7 +416,7 @@ class NavEngine:
         if self.editing and not force and self.mode != "free" and direction in DIRS \
                 and not self.uia.caret_at_edge(direction):
             self.uia.press_direction(direction)
-            return self._status(f"[文本区·方向键] {self.current_name or '输入框'}")
+            return self._status("[文本区] 已移动光标")
 
         zone = self.zone if self.mode != "free" else "*"
         if self.dialog:
@@ -426,31 +432,31 @@ class NavEngine:
             if res is not None:
                 if res.get("moved"):
                     self._apply_moved(res)
-                    return self._status(f"→ {self.current_name or self.zone}")
+                    return self._status("移动成功")
                 reason = res.get("reason") or "zone-end"
                 msg = {
-                    "editing": f"[文本区·方向键] {self.current_name or '输入框'}",
-                    "zone-empty": f"{self.zone} 区没有可导航控件",
-                    "zone-end": f"{self.zone} 区该方向已到边缘",
-                    "group-end": "输入区功能组已到头",
+                    "editing": "[文本区] 已移动光标",
+                    "zone-empty": "已到边缘",
+                    "zone-end": "已到边缘",
+                    "group-end": "已到边缘",
                     "stale": "元素已失效，已重新扫描",
                     "focus-failed": "目标无法聚焦",
-                }.get(reason, f"该方向没有更多元素({reason})")
+                }.get(reason, "已到边缘")
                 return self._status(msg, moved=False)
         # UIA
         res = self.uia.nav(direction, self.profile, self.zone, force)
         if not res:
-            return self._status(f"{self.zone} 区该方向已到边缘", moved=False)
+            return self._status("已到边缘", moved=False)
         label, rect, moved, actual_zone = res
         if not moved:
-            return self._status("该方向没有更多元素", moved=False)
+            return self._status("已到边缘", moved=False)
         zone = actual_zone or self.zone
         self._apply_moved({
             "id": "", "key": f"uia:{zone}:{label}:{int((rect or [0])[0])}:{int((rect or [0, 0])[1])}",
             "name": label, "zone": zone, "screen": rect, "editing": self.uia.editing(),
             "from_uia": True, "moved": True,
         })
-        return self._status(f"→ {label}")
+        return self._status("移动成功")
 
     def _switch_zone(self, step: int) -> dict:
         order = [z for z in self._candidate_zone_order() if z != "DIALOG"]
@@ -534,7 +540,7 @@ class NavEngine:
                     res = None
             if res and res.get("moved"):
                 self._apply_moved(res)
-                return self._status(f"回到: {self.current_name or name}")
+                return self._status(f"回到: {self._short(self.current_name or name)}")
             if self.engine == "uia":
                 prev_zone = self.zone
                 r = self.uia.zone_first(self.target, self.profile, zone)
@@ -544,7 +550,7 @@ class NavEngine:
                     self.current_rect = r[1]
                     self.current_zone = zone
                     self.current_key = key
-                    return self._status(f"回到: {self.current_name}")
+                    return self._status(f"回到: {self._short(self.current_name)}")
                 self.zone = prev_zone
         return self._status("没有上一焦点")
 
@@ -561,7 +567,7 @@ class NavEngine:
             try:
                 res = self.cdp.page.activate(self._cfg(), self.current_id)
                 if res.get("ok"):
-                    return self._status(f"已激活 {res.get('name') or ''}".strip())
+                    return self._status(f"已激活 {self._short(res.get('name') or '')}".strip())
             except Exception:
                 pass
         if self.uia.activate():

@@ -451,15 +451,23 @@ def main() -> int:
         time.sleep(2.5)   # 导航 + 新页面自动开麦(getUserMedia)
         cdp.ws.close()
         cdp.__init__(p_cdp, url_hint="https")   # 重连当前 https page target(过滤导航中间态)
-        cdp.wait_js("mic.on === true && window.isSecureContext === true && location.hash.includes('mic-auto')", timeout=15)
+        cdp.wait_js("mic.on === true && window.isSecureContext === true", timeout=15)
         check("确认后自动切换 https 并开麦", cdp.eval_js(
-            "mic.on === true && window.isSecureContext === true && location.hash.includes('mic-auto')"),
+            "mic.on === true && window.isSecureContext === true"),
             f"mic.on={cdp.eval_js('mic.on')} hash={cdp.eval_js('location.hash')}")
         time.sleep(3)   # 假音源 200ms/包 → 新会话收包
         status2 = http_json(f"https://127.0.0.1:{p_https}/mic_status?t={TOKEN}", TOKEN)
         check("切换后音频链路正常(新会话收包)", (status2.get("received") or 0) >= 1
               and status2.get("sessions", 0) >= 1, f"received={status2.get('received')}")
+        check("mic-auto hash 已清除(刷新不重触发)", cdp.eval_js(
+            "location.hash === ''"),
+            f"hash={cdp.eval_js('location.hash')}")
         cdp.eval_js("micStop(true); 'cleanup'")   # 收尾: 关麦
+        # 刷新后不自动开麦(hash 已清): reload → mic.on 应为 false
+        cdp.eval_js("location.reload(); 'reloading'")
+        cdp.wait_js("!!document.querySelector('#micMeter') && mic.on === false")
+        check("刷新后不自动开启麦克风", cdp.eval_js("mic.on === false"),
+              f"mic.on={cdp.eval_js('mic.on')} (hash 残留会自动开麦)")
     except Exception as e:
         check("流程无未捕获异常", False, f"{type(e).__name__}: {e}")
     finally:

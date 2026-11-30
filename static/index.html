@@ -316,6 +316,7 @@ button.danger:active { background:var(--danger-active); }
   box-shadow: 0 4px 14px rgba(0,0,0,.22), inset 0 1px 0 var(--glass-gloss);
   opacity:0; transition:opacity .2s; pointer-events:none; z-index:99; }
 #toast.show { opacity:1; }
+#toastT { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:0 1 auto; }   /* 长文案截断省略号: 弹窗恒定一行小胶囊, 不撑高/不遮屏 */
 #textInput::placeholder { color:var(--hint); }
 /* 无障碍回退: 用户偏好压过所有玻璃档位 -> 实色 (Tier 0) */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -564,8 +565,10 @@ function toast(t, type) {
   el.classList.remove('mic-level');   // 通知: 撤电平态(条隐藏, 通知文案直接覆盖电平弹窗位置)
   $('#toastT').style.visibility = '';
   $('#toastIco').style.visibility = '';
+  t = String(t);
+  if (t.length > 28) t = t.slice(0, 27) + '…';   // 文案限长: 防服务端长 msg 撑爆弹窗遮屏(超出部分省略号)
   $('#toastT').textContent = t; el.classList.add('show');
-  type = type || (/失败|错误|无效|未连|异常/.test(t) ? 'error' : /重试|重置|无需|关机/.test(t) ? 'warn' : 'checkmark');   // 自动分级: 错误=红叉 警告=琥珀 其余=绿勾
+  type = type || (/失败|错误|无效|未连|异常/.test(t) ? 'error' : /重试|重置|无需|关机|没有|已到边缘|不可用|无法|失效/.test(t) ? 'warn' : 'checkmark');   // 自动分级: 错误=红叉 警告=琥珀三角(边界/无元素) 其余=绿勾
   mountToastIco(type);   // checkmark=绿勾 error=红叉 warn=琥珀警示 info=蓝圈提示
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -632,7 +635,7 @@ function padUp(e) {
             kbSuppress = true;
             textEl.focus();    // 点击落在输入框上: 手机键盘弹出(不走档案/位置回放)
             kbSuppress = false;
-            toast('已聚焦：' + j.msg.slice(6, 14));   // "input:" 前缀 6 字, 标签截 8 字防长名(原 slice(7) 会吃掉标签首字)
+            toast('已聚焦');   // 联动聚焦弹窗: 只报结果不带控件名(名字走状态栏/输入框镜像)
             // 读回整框: 点击落点的输入框全文进镜像, 光标留在用户点击处(TextPattern 读得到就不动它)
             flushIns();
             const snap = opCount, gen = caretGen, selectionSnap = selGen;
@@ -1343,7 +1346,7 @@ function applyReadback(j, preserveCaret = false) {
     const m = String(r.msg);
     const hit = m.match(/已聚焦:\s*(.+)/);
     const type = hit ? 'success' : (m.includes('未定位') || m.includes('暂不可用') ? 'warn' : 'info');
-    const text = hit ? `已聚焦：${hit[1].trim().slice(0, 8)}` :   // 元素名截 8 字防长名撑爆弹窗
+    const text = hit ? '已聚焦' :   // 只报结果不带控件名
       m.includes('记忆位置') ? '已按记忆位置聚焦' :
       m.includes('未定位') ? '未定位，已点鼠标处' :
       m.includes('暂不可用') ? '定位暂不可用' :
@@ -1884,9 +1887,10 @@ async function mountToastIco(name) {
   const box = $('#toastIco');
   if (!box || !window.lottie) return;
   const color = name === 'error' ? badColor() : name === 'warn' ? warnColor() : name === 'info' ? infoColor() : okColor();
+  const file = name === 'warn' ? 'alertTriangle' : name;   // 警示=useanimations alertTriangle(黄三角感叹号)
   try {
-    if (!await stateAnimData(name, color)) { box.classList.remove('live'); return; }
-    playStateIcon(box, name, color, false);
+    if (!await stateAnimData(file, color)) { box.classList.remove('live'); return; }
+    playStateIcon(box, file, color, false);
   } catch (e) { box.classList.remove('live'); }
 }
 async function remountIcons() {
@@ -1905,7 +1909,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   mountConnState();   // 初始「连接中」加载圈
   // mic-auto: 从 http 口点🎤确认后自动跳转过来——加载即自动开麦(权限弹窗由浏览器弹出, 允许即可)
-  if (location.hash.includes('mic-auto') && mic.on === false) micStart();
+  // 开麦后立即清掉 hash(replaceState 无导航): 否则刷新页面 hash 残留会再次自动开麦(用户确认不要默认开启)
+  if (location.hash.includes('mic-auto') && mic.on === false) {
+    history.replaceState(null, '', location.pathname + location.search);
+    micStart();
+  }
 });
 
 // ---- Liquid Glass 折射层 (Tier 2: feDisplacementMap + SDF 贴图, 仅 Chromium backdrop 支持) ----
