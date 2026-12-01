@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-01 — 🐛 修复⑥：双击打开盘/文件必弹键盘（Explorer 属性伪 Edit 全路径排除 + 几何意图接受限定 Chromium）
+
+### 用户反馈与规律实测
+- 文件夹里打开文件「有时弹有时不弹」；打开 C:/D: 盘必弹。规律 = 双击第一击点在哪个属性上：
+  Explorer 文件项在 UIA 里是一组属性 Edit（cls='UIProperty'），「名称」(System.ItemNameDisplay,
+  支持 F2 改名) 上报 **IsReadOnly=False** → 过门槛 → SetFocus 验证失败(单击焦点在 ItemsView)
+  → 「读回未确认→按几何意图接受」收编 → 弹；「类型/已用空间」等 ro=True → 拒 → 不弹。
+  盘符磁贴的名称 Edit 盖住主体 → 双击必中 → 必弹（22:04-22:11 六次同款日志）。
+
+### 修复（server.py）
+1. `_candidate_from` 全路径排除属性伪 Edit：`aid` 以 `System.` 开头或 `cls=='UIProperty'`
+   → 拒绝。这些伪 Edit 从不是打字目标（真输入走地址栏 TextBox/搜索框），主循环/兜底1/
+   兜底2 一并生效。首版只加「几何意图接受限定 Chromium」被兜底1 复活（同容器内另一块盘
+   的名称 Edit ro=False）实证必须全路径排除；
+2. 几何意图接受（读回未确认分支）限定 **Chromium 前台**——该兜底的设计对象就是 Chromium
+   contenteditable；非 Chromium 的 SetFocus 验证失败 = 元素不接受真键盘焦点 → 不收编并记入
+   blocked_rids 防兜底1 复活；
+3. 兜底1 `_nearest_edit_label` 加 `skip_rids` 过滤；
+4. 光标元素预检（修复⑤）改双向关系判定：光标下控件是候选的祖先容器时也算命中——修复
+   「ElementFromPoint 报容器不报叶」误挡真实输入框（搜索框实测）。
+
+### 验证（重启后真实链路四场景）
+- T1 双击盘符两连击 → 均 `ok` 不弹 ✓（门槛日志：`属性伪Edit(System.*/UIProperty)` 拒绝）；
+- T2 豆包 composer → `input:tiptap` ✓；T3 DSH composer → `input:发消息…` ✓；
+- T4 点搜索框(原生 Edit) → `input:在 此电脑 中搜索` 弹 ✓（双向判定无误挡）。
+
 ## 2026-12-01 — 🐛 修复⑤：点资源管理器面包屑/标题栏行误弹键盘（主循环加光标元素预检）
 
 ### 用户反馈与实测定位

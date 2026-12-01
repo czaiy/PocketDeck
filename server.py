@@ -1987,6 +1987,12 @@ def _candidate_from(ctrl, win_rect, learn: bool = False, allow_always: bool = Fa
         aid = (ctrl.AutomationId or "").strip()
         cls = (ctrl.ClassName or "").strip()
         name = (ctrl.Name or "").strip()
+        # Explorer 文件项属性伪 Edit (System.ItemNameDisplay 等, cls='UIProperty'): 「名称」
+        # 支持 F2 改名故 ro 可为 false, 但物理点击不接受真键盘焦点(单击焦点在 ItemsView)——
+        # 单击文件≠进入编辑, 联动层把它们当输入框收编 → 双击打开盘/文件必弹键盘(2026-12-01
+        # 实测)。这些伪 Edit 从不是打字目标(真输入走地址栏 TextBox/搜索框), 全路径排除。
+        if aid.startswith("System.") or cls == "UIProperty":
+            return _reject("属性伪Edit(System.*/UIProperty)")
         if ro is True:
             # Chromium 把网页根暴露成 IsReadOnly=true 的 Document, 聚焦它只会抢走真输入框。
             # 例外: 无模式富文本编辑器(ProseMirror/TipTap 系)的 contenteditable Group 也一律报
@@ -2380,7 +2386,7 @@ def _uia_learn_capture(win_rect, mouse) -> dict:
             "class_name": c["cls"], "target_name": c["name"], "norm": c.get("norm")}
 
 
-def _nearest_edit_label(ctrl, mx, my, win_rect, budget=80):
+def _nearest_edit_label(ctrl, mx, my, win_rect, budget=80, skip_rids=None):
     """容器内就近找 Edit: 点击落在输入框的容器上(composer 边距/搜索框容器/对话框体)
     而不在 Edit 本身上时, 在该容器内做有界遍历找最近的输入框。
     物理点击已把焦点交给应用, SetFocus 仅保险。返回 label 或 None"""
@@ -2402,6 +2408,12 @@ def _nearest_edit_label(ctrl, mx, my, win_rect, budget=80):
         if cti in leaf_ids:
             c_ = _candidate_from(c, win_rect, learn=True, allow_always=True, intent=True)
             if c_ and c_.get("rect"):
+                if skip_rids:
+                    try:
+                        if list(c.GetRuntimeId() or []) in skip_rids:
+                            return   # 主循环 SetFocus 验证失败已拒的候选不复活
+                    except Exception:
+                        pass
                 l, t, w, h = c_["rect"]
                 d = ((l + w / 2 - mx) ** 2 + (t + h / 2 - my) ** 2) ** 0.5
                 found.append((d, c_))
@@ -2529,14 +2541,25 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
             if cur_el is not None:
                 related_cur = False
                 try:
+                    cand_rid = list(c["ctrl"].GetRuntimeId() or [])
                     p = cur_el
                     for _ in range(20):
                         if p is None:
                             break
-                        if list(p.GetRuntimeId() or []) == list(c["ctrl"].GetRuntimeId() or []):
+                        if list(p.GetRuntimeId() or []) == cand_rid:
                             related_cur = True   # 光标下控件 == 候选或其后代
                             break
                         p = p.GetParentControl()
+                    if not related_cur:
+                        # 反向: 光标下控件是候选的祖先容器(ElementFromPoint 报容器不报叶)
+                        p = c["ctrl"]
+                        for _ in range(20):
+                            p = p.GetParentControl()
+                            if p is None:
+                                break
+                            if list(p.GetRuntimeId() or []) == list(cur_el.GetRuntimeId() or []):
+                                related_cur = True
+                                break
                 except Exception:
                     related_cur = True   # 关系读不准: 从宽放行
                 if not related_cur:
@@ -2552,10 +2575,22 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
         except Exception as e:
             ok = False
         if not ok:
-            # 几何包含 + 门槛已确认是用户点中的可输入元素, 物理点击本身已把 DOM 焦点
-            # 落位(SetFocus 只是保险), 读回不认也按几何意图接受——否则该元素永远不弹
-            log(f"hit_test {tag} 读回未确认 -> 按几何意图接受")
-            return (c["name"] or c["cls"] or c["ct"])[:30]
+            if _fg_is_chromium():
+                # 几何包含 + 门槛已确认是用户点中的可输入元素, 物理点击本身已把 DOM 焦点
+                # 落位(SetFocus 只是保险), 读回不认也按几何意图接受——否则该元素永远不弹。
+                # 仅限 Chromium 前台: 本兜底的设计对象就是 Chromium contenteditable。
+                log(f"hit_test {tag} 读回未确认 -> 按几何意图接受")
+                return (c["name"] or c["cls"] or c["ct"])[:30]
+            # 非 Chromium(原生应用): SetFocus 验证失败 = 该元素不接受真键盘焦点 ——
+            # Explorer 文件项「名称」属性 Edit (System.ItemNameDisplay, ro=false 支持 F2
+            # 改名) 单击时焦点在 ItemsView, 旧逻辑按几何意图接受 → 双击打开盘/文件必弹键盘
+            # (2026-12-01 实测定位)。不收编, 记入跳过集防兜底1 就近复活。
+            log(f"hit_test {tag} 读回未确认且非 Chromium 前台 -> 不接受")
+            try:
+                blocked_rids.append(list(c["ctrl"].GetRuntimeId() or []))
+            except Exception:
+                pass
+            continue
         return (c["name"] or c["cls"] or c["ct"])[:30]
     # 邻域意图: 点位落在输入框的容器上(composer 边距/搜索框容器/对话框体)而 Edit 不在点位上,
     # 在最小的几个包含容器内就近找 Edit —— 超过窗口 1/4 的容器(整页/时间线)不算意图容器
@@ -2574,7 +2609,7 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
                 continue   # 自然焦点预检跳过的候选不作为就近容器复活(地址栏 TextBox 自容器自命中)
         except Exception:
             pass
-        res = _nearest_edit_label(ctrl, mx, my, win_rect)
+        res = _nearest_edit_label(ctrl, mx, my, win_rect, skip_rids=blocked_rids)
         if res:
             log(f"hit_test: 容器内就近命中 Edit (容器 {ct})")
             return res
