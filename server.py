@@ -2428,13 +2428,32 @@ def _nearest_edit_label(ctrl, mx, my, win_rect, budget=80, skip_rids=None):
     if not found:
         return None
     found.sort(key=lambda x: x[0])
-    _dist, c_ = found[0]
-    try:
-        c_["ctrl"].SetFocus()
-        _focus_verify(c_["ctrl"])
-    except Exception:
-        pass
-    return (c_["name"] or c_["cls"] or c_["ct"])[:30]
+    # 自然焦点验证(微信搜索栏误弹修复 2026-12-01): 不再主动 SetFocus 拉焦点 —— 兜底1
+    # 旧做法会把容器内语义无关的输入框激活(实测: 点微信会话列表联系人, 就近命中列表
+    # 顶部过滤搜索框 mmui::XValidatorTextEdit 并 SetFocus, 微信进入搜索态 + 手机弹键盘)。
+    # 物理点击已把焦点交给应用, 那就用自然焦点验收: 找到的 Edit 必须正持有自然焦点
+    # (自然焦点在候选子树内/相等)才收编; 焦点读不准时从宽放行保留旧兼容。
+    def _natural_on(c_ctrl) -> bool:
+        try:
+            natural = _UIA_AUTO.GetFocusedControl()
+            if natural is None:
+                return True   # 读不到: 从宽
+            cand_rid = list(c_ctrl.GetRuntimeId() or [])
+            p = natural
+            for _ in range(8):
+                if p is None:
+                    return False   # 自然焦点明确在候选子树之外
+                if list(p.GetRuntimeId() or []) == cand_rid:
+                    return True
+                p = p.GetParentControl()
+            return False
+        except Exception:
+            return True   # 读不准: 从宽
+    for _dist, c_ in found:
+        if _natural_on(c_["ctrl"]):
+            return (c_["name"] or c_["cls"] or c_["ct"])[:30]
+    log("hit_test: 容器内就近 Edit 均未持自然焦点, 不收编(防无关输入框激活)")
+    return None
 
 
 def _uia_hit_test_impl(win_rect, mx, my) -> str:
