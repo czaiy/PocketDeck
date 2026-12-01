@@ -5248,6 +5248,29 @@ def _spatial_activate_impl():
         focused.SetFocus()
     except Exception:
         pass
+    # Qt 前台直点(2026-12-01 微信通讯录 OK 无反应修复): Qt 自绘控件的 UIA
+    # Invoke/SelectionItem 常「调用成功但无效果」—— 微信联系人 Select 无反应(修复⑧)、
+    # 侧栏「通讯录」按钮 Invoke 后视图不切换(本轮实测)。物理点击是 Qt 控件唯一可靠的
+    # 原生激活方式 → Qt 前台跳过模式尝试, 所有类型直接物理点击元素中心。
+    try:
+        import ctypes as _ct
+        _fgw = _ct.windll.user32.GetForegroundWindow()
+        _buf = _ct.create_unicode_buffer(256)
+        _ct.windll.user32.GetClassNameW(_fgw, _buf, 256)
+        is_qt = _buf.value.startswith("Qt")
+    except Exception:
+        is_qt = False
+    if is_qt:
+        try:
+            rect = _spatial_rect(focused)
+            if rect is not None:
+                cx = int((rect[0] + rect[2]) / 2.0)
+                cy = int((rect[1] + rect[3]) / 2.0)
+                pyautogui.click(cx, cy)
+                log(f"spatial Qt 前台物理点击激活: {_ct_name(focused)} {(focused.Name or '')[:20]!r}")
+                return True
+        except Exception:
+            pass
     # 列表项直点(2026-12-01 微信 OK 无反应修复): ListItem/DataItem/TreeItem 的
     # Invoke/SelectionItem 在 Qt 等框架上常「调用成功但无效果」—— 微信联系人 OK 报
     # 「已激活当前元素」却不打开会话, 且提前 return 挡住了物理点击兜底。列表项的
