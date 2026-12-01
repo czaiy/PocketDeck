@@ -2482,6 +2482,7 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
     if not hits:
         log(f"hit_test: 未命中 visited={n_visited} @({mx},{my}) 前台cls={fg.ClassName!r}")
         return ""
+    blocked_rids = []   # 光标元素预检跳过的候选 RuntimeId: 防止兜底1 把它们当容器复活
     # 最小面积优先(内层元素), 过完整门槛 + SetFocus; 逐候选记录拒绝原因
     for idx, (ctrl, ct, rect, _area) in enumerate(sorted(hits, key=lambda x: x[3])):
         try:
@@ -2514,6 +2515,37 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
         if not editor_like:
             log(f"hit_test {tag} rect={rect} 非编辑器候选跳过(容器防误弹)")
             continue
+        # 光标元素预检(方案A, 面包屑误弹修复 2026-12-01): 物理点击刚发生在光标处,
+        # ElementFromPoint 读到的就是这次点击的真实控件 —— 与候选无祖先/后代关系 =
+        # 点的是别的控件(如 Explorer 面包屑 SplitButton), 候选只是矩形罩住点击点的
+        # 另一个元素(地址栏 TextBox 盖住整行面包屑, 二者是独立元素), SetFocus 强行
+        # 聚焦会造成「点了导航却弹键盘」。仅非 Chromium 前台启用 —— Chromium 的
+        # ElementFromPoint 会命中窗口框架而非网页内容(见函数头注释), 不可信。
+        if not _fg_is_chromium():
+            try:
+                cur_el = _UIA_AUTO.ControlFromCursor()
+            except Exception:
+                cur_el = None
+            if cur_el is not None:
+                related_cur = False
+                try:
+                    p = cur_el
+                    for _ in range(20):
+                        if p is None:
+                            break
+                        if list(p.GetRuntimeId() or []) == list(c["ctrl"].GetRuntimeId() or []):
+                            related_cur = True   # 光标下控件 == 候选或其后代
+                            break
+                        p = p.GetParentControl()
+                except Exception:
+                    related_cur = True   # 关系读不准: 从宽放行
+                if not related_cur:
+                    log(f"hit_test {tag} rect={rect} 光标下控件非候选({cur_el.ControlTypeName}/{(cur_el.Name or '')[:16]!r}), 跳过")
+                    try:
+                        blocked_rids.append(list(c["ctrl"].GetRuntimeId() or []))
+                    except Exception:
+                        pass
+                    continue
         try:
             c["ctrl"].SetFocus()
             ok = _focus_verify(c["ctrl"])
@@ -2537,6 +2569,11 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
     for ctrl, ct, rect, area in sorted(hits, key=lambda x: x[3]):
         if area / warea > 0.25:
             break
+        try:
+            if list(ctrl.GetRuntimeId() or []) in blocked_rids:
+                continue   # 自然焦点预检跳过的候选不作为就近容器复活(地址栏 TextBox 自容器自命中)
+        except Exception:
+            pass
         res = _nearest_edit_label(ctrl, mx, my, win_rect)
         if res:
             log(f"hit_test: 容器内就近命中 Edit (容器 {ct})")
