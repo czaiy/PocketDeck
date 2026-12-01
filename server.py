@@ -5248,6 +5248,21 @@ def _spatial_activate_impl():
         focused.SetFocus()
     except Exception:
         pass
+    # 列表项直点(2026-12-01 微信 OK 无反应修复): ListItem/DataItem/TreeItem 的
+    # Invoke/SelectionItem 在 Qt 等框架上常「调用成功但无效果」—— 微信联系人 OK 报
+    # 「已激活当前元素」却不打开会话, 且提前 return 挡住了物理点击兜底。列表项的
+    # 原生激活方式就是点击, 直接物理点击元素中心。
+    if _ct_name(focused) in ("ListItem", "DataItem", "TreeItem"):
+        try:
+            rect = _spatial_rect(focused)
+            if rect is not None:
+                cx = int((rect[0] + rect[2]) / 2.0)
+                cy = int((rect[1] + rect[3]) / 2.0)
+                pyautogui.click(cx, cy)
+                log(f"spatial 列表项物理点击激活: {_ct_name(focused)} {(focused.Name or '')[:20]!r}")
+                return True
+        except Exception:
+            pass
     for get, act in (
         ("GetInvokePattern", lambda p: p.Invoke()),
         ("GetTogglePattern", lambda p: p.Toggle()),
