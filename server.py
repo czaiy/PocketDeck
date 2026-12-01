@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """KZQ PC Remote —— 手机控制电脑一体化控制台（服务端）
 
 功能:
@@ -5164,11 +5164,13 @@ def _spatial_nav_impl(direction, force_spatial=False, profile=None,
                 elif cached and (abs(dx) >= 2 or abs(dy) >= 2):
                     _SPATIAL_CACHE["items"] = _spatial_shift_cache(_SPATIAL_CACHE["items"], dx, dy)
                 _SPATIAL_CACHE["focus"] = (ctrl, nrect, None)
+                _SPATIAL_CACHE["last_virtual"] = None
                 _spatial_focus_feedback(nrect, profile, ct)
                 FOCUS_BOX.show(nrect)
                 _SPATIAL_CACHE["last_reason"] = None
                 return (label, nrect, True, _uia_zone_of(nrect, profile, label, ct))
             _SPATIAL_CACHE["focus"] = (ctrl, rect, None)
+            _SPATIAL_CACHE["last_virtual"] = None
             _spatial_focus_feedback(rect, profile, ct)
             FOCUS_BOX.show(rect)
             _SPATIAL_CACHE["last_reason"] = None
@@ -5176,6 +5178,7 @@ def _spatial_nav_impl(direction, force_spatial=False, profile=None,
         if _fb_failed is not None:
             _label, _ctrl, _ct, _rect = _fb_failed
             _SPATIAL_CACHE["focus"] = (_ctrl, _rect, None)
+            _SPATIAL_CACHE["last_virtual"] = None
             _SPATIAL_CACHE["focus_ts"] = time.time()
             _spatial_focus_feedback(_rect, profile, _ct)
             FOCUS_BOX.show(_rect)
@@ -5187,9 +5190,21 @@ def _spatial_nav_impl(direction, force_spatial=False, profile=None,
     # 否则方向键在视频交接处永远「没有更多元素」卡死(实测)
     if direction in ("up", "down") and limit is None:
         try:
+            # 连续虚拟防卡死(2026-12-01 微信通讯录导航实测): 上一步已是同方向同矩形的
+            # 虚拟滚动候选 = 物理键没能带来新内容(列表已到边界), 再发就是无限空转
+            # (每步虚掷一次物理键, 箭头永远到不了别的区域)。2 秒窗口内的重复虚拟直接
+            # 报「已到边缘」; 换方向或超窗后会重发一次探测(列表内容可能已被外部改变)。
+            _lv = _SPATIAL_CACHE.get("last_virtual")
+            # 连续虚拟判定不限矩形: 物理键后应用常自己移动内部选中(微信列表), 矩形
+            # 每次都变 —— 只按「同方向连续虚拟 + 时间窗」判定空转。
+            if _lv and _lv[0] == direction \
+                    and time.time() - _lv[2] < 6.0 and not _fg_is_chromium():
+                log(f"spatial: 虚拟滚动无进展({direction} 已到边界), 停止重复发虚拟候选")
+                return ("", None, False, zone or "")
             _srv_tap(direction)
             _SPATIAL_CACHE["stale"] = True
             _SPATIAL_CACHE["last_reason"] = None
+            _SPATIAL_CACHE["last_virtual"] = (direction, time.time())
             log(f"spatial 方向无候选, 物理{direction}键滚动页面")
             return ("[页面滚动]", start_rect, True, eff_zone)
         except Exception:
