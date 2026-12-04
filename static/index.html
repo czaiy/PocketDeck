@@ -42,6 +42,7 @@
   --glass-boost:brightness(1.14);           /* 暗色玻璃提亮透出内容 => 泛光通透 */
   --chip-grad:linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.03));   /* 二级菜单磨砂片: 白色渐变轻提亮 (暗底靠加亮, 沿用调好的透明度) */
   --chip-edge:rgba(255,255,255,.16);   /* 磨砂片描边: 白细线 (暗底) */
+  --bump-fill:#04060b;   /* 收起拉手山丘: 暗色模式下更沉的黑, 融入暗底 */
   --chip-drop:0 2px 10px rgba(0,0,0,.18);   /* 磨砂片投影 */
   --chip-shadow:0 10px 30px rgba(0,0,0,.40);   /* 大面板投影 */
   --toast-sat:180%;   /* toast backdrop 饱和: 暗色维持现状 */
@@ -51,19 +52,19 @@
 :root[data-theme="light"] {
   --bg:#e9edf4;
   --mic-slot:rgba(15,23,42,.14);           /* 电平槽: 浅色白玻璃上换暗槽(白槽不可见) */
-  --bg-glow1:rgba(79,140,255,.34); --bg-glow2:rgba(167,139,250,.28); --bg-glow3:rgba(14,165,233,.26);
-  --surface:rgba(255,255,255,.44);
-  --surface-2:rgba(255,255,255,.60);
-  --surface-active:rgba(255,255,255,.92);
-  --glass-bg:rgba(255,255,255,.40);
-  --glass-rim:rgba(15,23,42,.10);
+  --bg-glow1:rgba(79,140,255,.42); --bg-glow2:rgba(167,139,250,.36); --bg-glow3:rgba(14,165,233,.34);
+  --surface:rgba(255,255,255,.22);
+  --surface-2:rgba(255,255,255,.26);
+  --surface-active:rgba(255,255,255,.50);
+  --glass-bg:rgba(255,255,255,.18);
+  --glass-rim:rgba(255,255,255,.40);   /* 顶边内高光: 白色bevel (顶栏描边减重同步调低) */
   --glass-edge:rgba(255,255,255,.60);
-  --glass-gloss:rgba(255,255,255,.75);
-  --glass-sheen:rgba(255,255,255,.65);
+  --glass-gloss:rgba(255,255,255,.50);
+  --glass-sheen:rgba(255,255,255,.32);
   --glass-shadow:0 10px 30px rgba(30,41,59,.14);
   --shine:rgba(255,255,255,.55);
-  --card:rgba(255,255,255,.50); --card2:rgba(15,23,42,.06); --line:rgba(15,23,42,.10);
-  --line-strong:rgba(15,23,42,.22);      /* 滚轮列内侧线: 比边框线加深一档 */
+  --card:rgba(255,255,255,.26); --card2:rgba(15,23,42,.06); --line:rgba(122,138,162,.40);   /* 外部描边: 蓝灰中调, 纯白在浅底上隐形, 纯深又变线框 */
+  --line-strong:rgba(122,138,162,.58);      /* 滚轮列内侧线: 比边框线重一档(颜色保留 .58, 减重靠宽度 2px→1px) */
   --acc-soft:rgba(59,130,246,.24);       /* 滚轮列触控反馈: 整列淡渐变 (强调色低透明度) */
   --txt:#1e2433; --sub:#5b6478; --acc:#3b82f6; --danger:#e5484d;
   --ok:#188038; --hint:#b6bfd0;
@@ -71,8 +72,9 @@
   --backdrop:rgba(15,23,42,.28);
   --theme-solid:#f6f8fc;
   --glass-boost:brightness(1.04);
-  --chip-grad:linear-gradient(180deg, rgba(255,255,255,.66), rgba(246,249,252,.42));   /* 二级菜单磨砂片: 浅色=亮白卡片渐变 (暗色用轻提亮, 方向相反才可感知) */
-  --chip-edge:rgba(15,23,42,.09);   /* 磨砂片描边: 暗细线浅一档 (重了读成画框, 淡到似有若无刚好) */
+  --chip-grad:linear-gradient(180deg, rgba(255,255,255,.26), rgba(246,249,252,.10));   /* 二级菜单磨砂片: 白渐变再调低一档(原 .34/.16), 深字在亮斑上仍可读 */
+  --chip-edge:rgba(122,138,162,.42);   /* 磨砂片描边: 蓝灰中调(白线在浅底不可见, 深线变线框), 玻璃边界可见但不勾死 */
+  --bump-fill:#1c2230;   /* 收起拉手山丘: 浅色模式下的深板岩色, 在浅底上清晰又不刺眼 */
   --toast-sat:200%;   /* toast backdrop 饱和: 浅色加浓透出彩斑/底色差异 (240 边缘太艳, 200 定档) */
   --chip-drop:0 2px 10px rgba(15,23,42,.10);   /* 磨砂片投影 */
   --chip-shadow:0 6px 18px rgba(15,23,42,.14);   /* 大面板投影: 浅色靠阴影塑轮廓 */
@@ -89,6 +91,16 @@ body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:n
     radial-gradient(55% 42% at 92% 18%, var(--bg-glow2), transparent 72%),
     radial-gradient(72% 50% at 50% 100%, var(--bg-glow3), transparent 74%);
 }
+/* 自定义背景: 用户上传图片铺满视口(经压缩后存 IndexedDB 本地, 刷新自动恢复), 玻璃面板透出底图 */
+body.has-bg::before {
+  background-image:
+    linear-gradient(rgba(8,12,20,var(--bg-scrim,.34)), rgba(8,12,20,var(--bg-scrim,.34))),
+    var(--user-bg);
+  background-size: auto, cover;
+  background-position: 0 0, center;
+  background-repeat: no-repeat;
+}
+:root[data-theme="light"] body.has-bg::before { --bg-scrim:.16; }   /* 浅色+背景: 压暗层调轻, 白玻璃(低染色)下的深字才可读 */
 body { color:var(--txt); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   display:flex; flex-direction:column; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
 /* 顶部玻璃条 (真玻璃) + 品牌区: 标题 + 右下角缩小版连接状态 */
@@ -156,18 +168,12 @@ h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weigh
 #padWheel { position:absolute; right:0; top:0; bottom:0; height:auto; width:22px; z-index:4;
   touch-action:none; cursor:pointer;
   display:flex; align-items:center; justify-content:flex-end;
-  transition:width .18s ease, background .18s ease; }
-#padWheel .bump { width:18px; height:36px;
-  background:var(--chip-grad);   /* 磨砂凸起: 主题磨砂渐变, 浮起玻璃片造型 */
-  border:1px solid var(--chip-edge); border-right:none;
-  border-radius:14px 0 0 14px;                           /* 凸起小山坡: 平边贴触控板线, 圆弧向内凸 */
-  -webkit-backdrop-filter:blur(6px) saturate(150%); backdrop-filter:blur(6px) saturate(150%);
-  box-shadow: inset 0 1px 0 var(--glass-gloss), inset 0 0 6px rgba(255,255,255,.06), var(--chip-drop);
+  transition:width .28s cubic-bezier(.22,.61,.36,1), background .18s ease; }   /* 展开/收起: 减速曲线更顺滑 */
+#padWheel .bump { width:20px; height:184px; flex:none; position:relative;
   display:flex; align-items:center; justify-content:center;
-  transition:opacity .12s ease, transform .1s ease; }
-#padWheel .chev { width:16px; height:16px; flex:none; }
-#padWheel .chev svg { display:block; width:100%; height:100%; }
-#padWheel.pulling .bump { border-color:var(--acc); }    /* 拉出时山坡描边变强调色 */
+  transition:opacity .16s ease, transform .18s ease, visibility 0s linear 0s; }   /* 收起拉手: 用户指定 20x184 极细长水滴, 锚定按下位置 */
+#padWheel .bump-shape { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; overflow:visible; }   /* 拉伸峰值可微超出 viewBox, 不被裁切 */
+#padWheel .bump-chev { transition:transform .15s ease; }   /* 箭头拉动时轻微跟手 */
 #padWheel .pullline { position:absolute; right:0; top:50%; transform:translateY(-50%);
   width:2px; height:0; border-radius:2px; background:var(--line-strong); opacity:0;
   transition:height .15s ease, opacity .15s ease; }      /* 滑动拉出的线条: 随拉距从山坡中心长出 */
@@ -175,9 +181,11 @@ h4 { margin:0; padding:12px 14px 0; font-size:12px; color:var(--sub); font-weigh
   background-image:var(--chip-grad);   /* 磨砂列: 主题磨砂渐变, 浮起玻璃片造型 */
   -webkit-backdrop-filter:blur(8px) saturate(150%); backdrop-filter:blur(8px) saturate(150%);
   box-shadow: inset 0 1px 0 var(--glass-gloss), inset -2px 0 8px rgba(0,0,0,.10);
-  border-left:2px solid var(--line-strong);              /* 内侧线: 加粗+加深一档, 外侧仍共用触控板边框线 */
+  border-left:1px solid var(--line-strong);              /* 内侧线: 1px(原 2px 偏重), 外侧仍共用触控板边框线 */
   border-radius:10px 0 0 10px; }                         /* 内侧 r角: 线条沿弧自然收进上下边 */
-#padWheel.expand .bump, #padWheel.expand .pullline { display:none; }
+#padWheel .bump-hill { fill:var(--bump-fill); transition:fill .2s ease; }   /* 山丘颜色随深浅主题切换 */
+#padWheel.expand .pullline { display:none; }
+#padWheel.expand .bump { opacity:0; visibility:hidden; transition:opacity .14s ease, visibility 0s linear .14s; }   /* 展开时拉手淡出(不再瞬间消失), 收起时淡入 */
 #padWheel.expand.arm { background-image:linear-gradient(to right, var(--acc-soft), transparent), var(--chip-grad); }   /* 武装/提示: 蓝色提示渐变叠加在主题磨砂渐变上 */
 #padWheel.expand .bar { display:none; }
 
@@ -257,14 +265,14 @@ vertical-align:middle; flex:none; }
 #sheetDots { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:flex; gap:6px; }
 #sheetDots span { width:4px; height:4px; border-radius:2px; background:var(--line); cursor:pointer; transition:width .2s, background .2s; }
 #sheetDots span.on { width:20px; background:var(--acc); }
-#sheetPages { display:flex; width:200%; flex:1; min-height:0; transition:transform .22s ease; touch-action:pan-y; }
-.sheetPage { width:50%; min-width:0; overflow-y:auto; }
+#sheetPages { display:flex; width:300%; flex:1; min-height:0; transition:transform .22s ease; touch-action:pan-y; }
+.sheetPage { width:33.3333%; min-width:0; overflow-y:auto; }
 #sheet .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:8px 14px 0; }
 #sheet .grid button { height:46px; font-size:13px; }
 /* 输入框聚焦: 按应用档案列表 (exe+页面标题 一条记录) — 外框收纳, 高度定死框内滚动, 外圈深描边区分背景 */
 #focusList { margin:8px 14px 2px; padding:6px 8px 2px; height:min(200px, 26vh); border:1px solid var(--line);
   border-radius:12px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
-  box-shadow:0 0 0 1.5px var(--sub); }
+  box-shadow:0 0 0 1.5px var(--line-strong); }   /* 外圈描边: 深灰实线环→主题线色(浅=白高光/暗=白细线), 去重型勾边 */
 .focus-row { display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid var(--line);
   border-radius:10px; margin-bottom:6px; background:var(--surface-2); }
 .focus-row .nm { flex:1; min-width:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -333,6 +341,7 @@ button.danger:active { background:var(--danger-active); }
   }
   header.is-refracting { -webkit-backdrop-filter:none; backdrop-filter:none; }
 }
+:root[data-theme="light"] header { border-bottom-color:rgba(122,138,162,.22); }   /* 顶栏底描边调轻一档(原 --line .40 偏重) */
 </style>
 </head>
 <body>
@@ -360,7 +369,10 @@ button.danger:active { background:var(--danger-active); }
   <section id="pad">
     <div id="padWheel" aria-label="滚轮">
       <span class="pullline"></span>
-      <span class="bump"><span class="chev"></span></span>
+      <span class="bump"><svg class="bump-shape" viewBox="0 0 20 184" aria-hidden="true" style="pointer-events:none;">
+        <path class="bump-hill" d="M 20 0 C 20 48, 11 60, 11 92 C 11 124, 20 136, 20 184 Z" fill="#000000"/>
+        <path class="bump-chev" d="M 17.5 88.5 L 14 92 L 17.5 95.5" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg></span>
     </div>
     <div id="remote" class="glass-shine">
       <div id="navStatus" aria-live="polite">
@@ -439,7 +451,7 @@ button.danger:active { background:var(--danger-active); }
 <div id="sheetWrap">
   <div id="backdrop"></div>
   <div id="sheet">
-    <div id="sheetHead"><b>更多功能</b><div id="sheetDots"><span class="on"></span><span></span></div></div>
+    <div id="sheetHead"><b>更多功能</b><div id="sheetDots"><span class="on"></span><span></span><span></span></div></div>
     <div id="sheetPages">
     <div class="sheetPage">
     <h4>音量 / 媒体</h4>
@@ -487,10 +499,20 @@ button.danger:active { background:var(--danger-active); }
     </div>
     <div id="focusList"></div>
     </div>
+    <div class="sheetPage">
+    <h4>外观</h4>
+    <div class="grid">
+      <!-- 上传图片换页面背景: 压缩后存 IndexedDB 本地, 刷新自动恢复 -->
+      <button id="btnBgUpload" data-anim="image" aria-label="上传图片更换页面背景"><span class="emo">🖼</span> 上传背景</button>
+      <button id="btnBgReset" data-anim="rotateCcw" aria-label="恢复默认背景"><span class="emo">↺</span> 恢复默认</button>
+      <span></span>
+    </div>
+    </div>
     </div>
   </div>
 </div>
 <div id="toast"><i class="toast-ico" id="toastIco"></i><span id="toastT"></span></div>   <!-- 不挂 glass-shine: 流光环在小弹窗上是白圈噪声 -->
+<input id="bgFile" type="file" accept="image/*" style="display:none" aria-hidden="true">   <!-- 背景图片选择器: 由更多页第3页「上传背景」触发 -->
 <!-- Liquid Glass 折射+色差滤镜 (仅 Chromium 渲染; 贴图由 JS 按元素尺寸生成)
      色差做法参考 Leonxlnx/liquid-glass: 三通道位移量递减(R>G>B) -> 单通道提取 -> screen 合成 -> 轻微软化;
      贴图中心平坦(SDF 平方衰减), 中心三通道位移均≈0, 无需边缘 mask 保中心 -->
@@ -666,6 +688,9 @@ pad.addEventListener('contextmenu', e => e.preventDefault());   // 拖拽长按�
 // 列宽=中间按钮(常用键)宽度的 0.6 倍; 滚动复用 scrollAcc/flush 通道并带灵敏度增益
 const padWheel = $('#padWheel');
 const wheelBump = padWheel.querySelector('.bump');
+const wheelBumpShape = padWheel.querySelector('.bump-shape');
+const wheelBumpPath = padWheel.querySelector('.bump-hill');   // 水滴背景路径: 深度弹性拉伸时重生成
+const wheelBumpChev = padWheel.querySelector('.bump-chev');   // 白色箭头: 拉动时轻微跟手
 const wheelChevBox = padWheel.querySelector('.chev');
 const wheelPullLine = padWheel.querySelector('.pullline');
 const PULL_OPEN = 26;                                        // 向内拉展开 / 武装后向外拉收起的阈值
@@ -680,6 +705,29 @@ function sizeWheel() {                                       // 列宽跟随布�
 }
 sizeWheel();
 window.addEventListener('resize', sizeWheel);
+// ---- 山丘拉手路径生成 (用户提供) ----
+/**
+ * 生成右侧滑出指示器的 SVG Path（左侧只需将 x 坐标镜像）
+ * @param {number} edgeX   屏幕右边缘 X 坐标
+ * @param {number} centerY 手指按下的 Y 坐标
+ * @param {number} w       当前横向突起深度（建议上限 32）
+ * @param {number} h       纵向总跨度（建议 200）
+ */
+function getBackIndicatorPath(edgeX, centerY, w, h = 200) {
+  const halfH = h / 2;
+  const topY = centerY - halfH;
+  const bottomY = centerY + halfH;
+  const peakX = edgeX - w;
+  const k1 = 0.522; // 匹配用户指定曲线(C 20 48 → 48/92)
+  const k2 = 0.348; // 匹配用户指定曲线(C 6 60 → 32/92); 基准 w=14/h=184 时重生成结果与原路径一致
+  return [
+    `M ${edgeX} ${topY}`,
+    `C ${edgeX} ${topY + halfH * k1}, ${peakX} ${centerY - halfH * k2}, ${peakX} ${centerY}`,
+    `C ${peakX} ${centerY + halfH * k2}, ${edgeX} ${bottomY - halfH * k1}, ${edgeX} ${bottomY}`,
+    `Z`
+  ].join(' ');
+}
+window.addEventListener('resize', sizeWheel);
 function wheelBuzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { } }
 // chevron Lottie (useanimations chevronLeft): 手指即播放头, 拉距进度直接 scrub 帧 0-25
 async function mountWheelChev() {
@@ -688,7 +736,7 @@ async function mountWheelChev() {
     const r = await fetch('anims/chevronLeft.json');
     if (!r.ok) throw 0;
     const data = await r.json();
-    recolorLottie(data, [0.54, 0.58, 0.66, 1]);   // 固定中间色(#8a94a8): 暗色凸起/浅色白卡上都可见; 按挂载时主题染色会在切主题后失配隐形
+    recolorLottie(data, [1, 1, 1, 1]);   // 白色箭头: 黑色山丘拉手上恒定可见(双主题不变色)
     wheelChev = lottie.loadAnimation({ container: wheelChevBox, renderer: 'svg', loop: false, autoplay: false, animationData: data });
     wheelChev.goToAndStop(0, true);
   } catch (e) {
@@ -698,18 +746,19 @@ async function mountWheelChev() {
 }
 document.addEventListener('DOMContentLoaded', mountWheelChev);
 if (document.readyState !== 'loading') mountWheelChev();
-function wheelScrub() {                                      // 拉距 -> 动画帧 + 线条长度 + 山坡位移, 一处同步
+function wheelScrub() {                                      // 拉距 -> 只加深山丘(原地长高), 按钮恒定居中零位移
   const prog = Math.min(wheelPull / PULL_OPEN, 1);
-  wheelBump.style.transform = 'translateX(' + (-Math.min(wheelPull, 12)) + 'px)';
+  const depth = Math.min(9 + wheelPull * 0.19, 14);          // 突起深度: 9(基准) 跟手长高, 阈值时 14
+  wheelBumpPath.setAttribute('d', getBackIndicatorPath(20, 92, depth, 184));
   wheelPullLine.style.height = Math.round(prog * PULL_LINE_MAX) + 'px';
   wheelPullLine.style.opacity = prog > 0.04 ? 1 : 0;
-  if (wheelChev && !REDUCED.matches) wheelChev.goToAndStop(prog * 25, true);
 }
 function wheelReset() {
   wheelPull = 0; wheelArm = false; padWheel.classList.remove('arm');
-  wheelBump.style.transform = '';
+  wheelBump.style.transform = '';                            // 清空全部残留 transform: 按钮回到触控板右侧垂直居中位
+  wheelBumpPath.setAttribute('d', getBackIndicatorPath(20, 92, 9, 184));   // 深度回弹到用户曲线基准
+  if (wheelBumpChev) wheelBumpChev.style.transform = '';
   wheelPullLine.style.height = '0px'; wheelPullLine.style.opacity = '0';
-  if (wheelChev) wheelChev.goToAndStop(0, true);
 }
 function wheelNudge() {                                      // 展开态轻拍: 整列淡渐变提示 + 教育文案, 不收起
   padWheel.classList.add('arm');
@@ -999,10 +1048,11 @@ function setInputLock(lock) {
 
 // ---- 更多功能左右翻页 (同常用键: 滑动切页, 滑动拦截误触点击) ----
 const sheetPages = $('#sheetPages');
+const SH_PAGES = 3, SH_STEP = 100 / SH_PAGES;   // 更多功能页数: 3 页(音量/显示器/电源 · 调节/聚焦 · 外观)
 let shPage = 0, shTouchX = null, shTouchY = null, shMoved = false;
 function setSheetPage(p) {
-  shPage = Math.min(1, Math.max(0, p));
-  sheetPages.style.transform = `translateX(-${shPage * 50}%)`;
+  shPage = Math.min(SH_PAGES - 1, Math.max(0, p));
+  sheetPages.style.transform = `translateX(-${shPage * SH_STEP}%)`;   // translateX % 以容器自身宽(300%)为基准: 每页=1/3
   document.querySelectorAll('#sheetDots span').forEach((d, i) => d.classList.toggle('on', i === shPage));
 }
 document.querySelectorAll('#sheetDots span').forEach((d, i) => d.onclick = () => setSheetPage(i));
@@ -1026,6 +1076,101 @@ sheetPages.addEventListener('touchend', e => {
 sheetPages.addEventListener('click', e => {
   if (shMoved) { e.stopPropagation(); e.preventDefault(); shMoved = false; }
 }, true);
+
+// ---- 页面背景上传 (更多功能·第3页): 图片压缩后存 IndexedDB 本地, 刷新自动恢复 ----
+// 为什么 IndexedDB 而非 localStorage: localStorage 只存字符串且普遍 ~5MB 上限, 手机照片 base64 后必爆;
+// IndexedDB 可直接存 Blob, 容量充裕且刷新后依然可读。上传前先 canvas 等比压到长边 1920 + JPEG 0.85。
+const BG_DB_NAME = 'kzq_ui', BG_STORE = 'kv', BG_KEY = 'wallpaper';
+let bgURL = null;   // 当前背景 ObjectURL (换背景/恢复默认时 revoke 旧的防内存泄漏)
+function bgOpen() {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open(BG_DB_NAME, 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore(BG_STORE);
+    rq.onsuccess = () => res(rq.result);
+    rq.onerror = () => rej(rq.error || new Error('idb 打开失败'));
+  });
+}
+async function bgPut(blob) {
+  const db = await bgOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(BG_STORE, 'readwrite');
+    tx.objectStore(BG_STORE).put(blob, BG_KEY);
+    tx.oncomplete = res;
+    tx.onerror = () => rej(tx.error || new Error('idb 写入失败'));
+  });
+}
+async function bgGet() {
+  const db = await bgOpen();
+  return new Promise((res, rej) => {
+    const rq = db.transaction(BG_STORE, 'readonly').objectStore(BG_STORE).get(BG_KEY);
+    rq.onsuccess = () => res(rq.result || null);
+    rq.onerror = () => rej(rq.error || new Error('idb 读取失败'));
+  });
+}
+async function bgDel() {
+  const db = await bgOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(BG_STORE, 'readwrite');
+    tx.objectStore(BG_STORE).delete(BG_KEY);
+    tx.oncomplete = res;
+    tx.onerror = () => rej(tx.error || new Error('idb 删除失败'));
+  });
+}
+function bgApply(blob) {
+  if (bgURL) { URL.revokeObjectURL(bgURL); bgURL = null; }
+  if (blob) {
+    bgURL = URL.createObjectURL(blob);
+    document.body.classList.add('has-bg');
+    document.body.style.setProperty('--user-bg', 'url("' + bgURL + '")');
+  } else {
+    document.body.classList.remove('has-bg');
+    document.body.style.removeProperty('--user-bg');
+  }
+}
+function bgDownscale(file) {   // 等比压缩: 长边 ≤1920, JPEG 0.85; 透明 PNG 先铺主题底色防变黑
+  return new Promise((res, rej) => {
+    if (!file.type || file.type.indexOf('image/') !== 0) { rej(new Error('不是图片文件')); return; }
+    const src = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 1920;
+      const k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * k));
+      const h = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = document.documentElement.dataset.theme === 'light' ? '#e9edf4' : '#0f1115';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(src);
+      c.toBlob(b => b ? res(b) : rej(new Error('编码失败')), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(src); rej(new Error('图片解码失败')); };
+    img.src = src;
+  });
+}
+const bgFile = $('#bgFile');
+$('#btnBgUpload').onclick = () => bgFile.click();   // 用户手势内打开相册/文件选择
+bgFile.onchange = async () => {
+  const f = bgFile.files && bgFile.files[0];
+  bgFile.value = '';   // 允许再次选同一张图
+  if (!f) return;
+  try {
+    const blob = await bgDownscale(f);
+    await bgPut(blob);
+    bgApply(blob);
+    toast('背景已更新');
+  } catch (e) {
+    toast('背景设置失败: ' + (e && e.message ? e.message : '未知'), 'error');
+  }
+};
+$('#btnBgReset').onclick = async () => {
+  try { await bgDel(); } catch (e) { }
+  bgApply(null);
+  toast('已恢复默认背景');
+};
+bgGet().then(b => { if (b) bgApply(b); }).catch(() => { });   // 启动恢复: 有本地背景立刻铺上
 
 document.addEventListener('click', e => {
   if (!keypop.classList.contains('show')) return;
