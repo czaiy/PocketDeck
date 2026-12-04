@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """KZQ PC Remote —— 手机控制电脑一体化控制台（服务端）
 
 功能:
@@ -2386,6 +2386,21 @@ def _uia_learn_capture(win_rect, mouse) -> dict:
             "class_name": c["cls"], "target_name": c["name"], "norm": c.get("norm")}
 
 
+def _rect_dist_px(mx, my, rect) -> float:
+    """点到矩形的欧氏距离(点在矩形内含边界时为 0); rect=(left, top, width, height)"""
+    l, t, w, h = rect
+    dx = max(l - mx, 0.0, mx - (l + w))
+    dy = max(t - my, 0.0, my - (t + h))
+    return (dx * dx + dy * dy) ** 0.5
+
+
+# 兜底2 距离门槛(方案A, 进群聊误弹修复 2026-12-05): 焦点元素救援只服务「点击点旁
+# 新出现的输入框」(对话框/展开式搜索, 输入框出现在点击点附近); 页面导航类点击
+# (微信点联系人进群聊/切会话)会让既有输入框(composer)自动聚焦 —— 焦点在远端,
+# 旧逻辑读到就收编 → 手机误弹键盘(用户实测)。焦点元素距点击点超过该像素数不收编。
+FOCUS_RESCUE_NEAR_PX = 120
+
+
 def _nearest_edit_label(ctrl, mx, my, win_rect, budget=80, skip_rids=None):
     """容器内就近找 Edit: 点击落在输入框的容器上(composer 边距/搜索框容器/对话框体)
     而不在 Edit 本身上时, 在该容器内做有界遍历找最近的输入框。
@@ -2633,12 +2648,27 @@ def _uia_hit_test_impl(win_rect, mx, my) -> str:
             log(f"hit_test: 容器内就近命中 Edit (容器 {ct})")
             return res
     # 对话框/展开式搜索: 点击后应用把焦点自动放到新出现的输入框上,
-    # 输入框不在点击坐标处 —— 几何落空时读焦点元素补一刀
+    # 输入框不在点击坐标处 —— 几何落空时读焦点元素补一刀。
+    # 方案A 距离门槛(进群聊误弹修复 2026-12-05): 兜底2 无法区分「对话框输入框出现在
+    # 点击点旁」(想要) 和「导航点击后既有输入框自动聚焦」(误弹, 微信进群聊 composer
+    # 在窗口底部、点击在会话列表区, 实测必弹)。收编前要求焦点元素矩形包含点击点或
+    # 距点击点 ≤ FOCUS_RESCUE_NEAR_PX; 矩形读不到时从宽保留旧兼容。
     try:
         focused = _UIA_AUTO.GetFocusedControl()
     except Exception:
         focused = None
     if focused is not None:
+        try:
+            fr = focused.BoundingRectangle
+            frect = (fr.left, fr.top, fr.width(), fr.height())
+        except Exception:
+            frect = None
+        if frect is not None and (frect[2] > 0 and frect[3] > 0):
+            fdist = _rect_dist_px(mx, my, frect)
+            if fdist > FOCUS_RESCUE_NEAR_PX:
+                log(f"hit_test: 焦点元素距点击点 {int(fdist)}px > {FOCUS_RESCUE_NEAR_PX}, "
+                    f"判定页面自动聚焦, 兜底2 不收编(方案A)")
+                return ""
         trace = []
         c = _candidate_from(focused, win_rect, learn=True, allow_always=True,
                             intent=True, trace=trace)

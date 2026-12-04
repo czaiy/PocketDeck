@@ -45,6 +45,12 @@ tests/real_site_*.py
 backup_yh_*/
 server.py.bak-*
 *.bak-*
+# 本地备份目录与临时调试日志(不提交)
+_bak/
+_r.log
+_r_err.log
+_restart_out.log
+_restart_err.log
 
 # 运行时用户配置/缓存: 常用键页配置(keypages.json 回退内置默认)与站点 favicon 缓存
 keypages.json
