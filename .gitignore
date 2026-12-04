@@ -55,3 +55,5 @@ _restart_err.log
 # 运行时用户配置/缓存: 常用键页配置(keypages.json 回退内置默认)与站点 favicon 缓存
 keypages.json
 static/favicons/
+# 用户自定义按键配置(每台机器不同, 属运行时数据不提交)
+custom.json
