@@ -1,5 +1,58 @@
 # Changelog
 
+## 2026-12-05 — 🐛 修复⑫：手机打英文字母触发电脑中文输入法（注入文本统一 KEYEVENTF_UNICODE 直通）
+
+### 用户反馈与定位
+- 手机端输入英文字母(dfdd...)会触发电脑端中文输入法(拼音组合框吃字母);
+- 切英文兜底机制(`_ime_ensure_english`, stream_input 每条都调)历史触发 **0 条日志** ——
+  `WM_IME_CONTROL` 的 GET/SETCONVERSIONMODE 对现代 TSF 输入法(微软拼音+Chromium)读数
+  失效返回假值, 代码误判「已是英文直通」直接跳过, 从未真正切过;
+- 而中文注入一直正常: pynput `KeyCode._parameters` 对非 ASCII(VkKeyScan 不命中)走
+  KEYEVENTF_UNICODE(VK_PACKET) 产生 WM_CHAR 不经 IME —— 实证该通道绕过输入法;
+  ASCII 字母/数字被 VkKeyScan 映射成真实 VK 码才被输入法拦截。
+
+### 修复（server.py）
+- 新增 `_kb_send_unicode` + `_kb_type_text`: 注入文本替代 `_KB.type`, **全部字符强制
+  KEYEVENTF_UNICODE 直通**(代理对逐 UTF-16 码元发), 控制符退回真实按键(\n=Enter,
+  \t=Tab, \b=Backspace, \r 丢弃); 三处注入点(锚定编辑/失明应用/相对模式)全部替换;
+- 只影响注入动作本身, 不切换/不恢复输入法状态 —— 天然满足「只在手机输入时生效」;
+  `_ime_ensure_english` 保留作回车/方向键防吃的兜底。
+
+### 验证（重启后真机, Win11 记事本前台）
+- POST /api/stream `{ins:"kzq ime test 123"}` → 字母+数字+空格全部直落, 无拼音组合 ✓;
+- `{ins:"中文回归OK"}`(UTF-8 客户端) → 中文直落同一通道 ✓(首测 `????` 为测试命令
+  PowerShell body 编码问题, 非通道问题);
+- 修复⑪补充(同步光标): applyReadback preserve 路径改「光标原本在旧文本末尾 → 跟随到
+  新文本末尾」(oldCaret >= oldLen), 空框同步并入该分支; 用户实测 sdsdsd(37→48字)光标
+  停在 37 卡在新增文字前的场景由此修复; 刻意定位在中段仍保留原位。node 单测 9/9。
+
+## 2026-12-05 — 🐛 修复⑪：文字同步后手机光标落在最前面（对账空框保留 0 + provider 谎报 caret=0）
+
+### 用户反馈与定位
+- 文字同步完成后手机端光标应在文字末尾, 实测总在最前面, 接着打字全插在开头;
+- 链路: applyReadback 是所有同步的唯一入口, 光标决策两条路径 ——
+  1) **对账/显式同步(preserveCaret=true)**: 保留手机光标原位, 但手机框为空时
+     oldCaret=0 从来不是刻意定位, 同步进文字后光标钳制在 0 = 最前(确定性 bug,
+     1583 行早算了 wasEmpty 但 preserve 路径没用);
+  2) **聚焦预填(preserveCaret=false)**: 无条件信电脑端 caret —— TextPattern 若遇
+     provider 谎报(自绘框架把整个文档当 selection 返回, off 恒 0), 带草稿的输入框
+     预填后光标也在最前(隐患, 未实测到实例)。
+
+### 修复
+1. static/index.html `applyReadback`: preserve 路径加 `wasEmpty → cp = lastSynced.length`
+   —— 空框对账同步完成后光标=文字末尾; 非空框刻意定位保留原语义不变;
+2. server.py `_uia_focus_text_read_impl`: TextPattern 选区首尾端点与 DocumentRange
+   全等 → 判「provider 未报真实光标」→ caret=None, 走既有盲区兜底(空框预填放末尾,
+   不动电脑光标), 杜绝谎报 0 被当真值。
+
+### 验证
+- node 单测提取真实 applyReadback 跑 7 场景: 空框对账→末尾 ✓ / 非空框保留中段 ✓ /
+  刻意定位在头保留 0 ✓ / 预填采用 PC caret ✓ / 预填盲区空框→末尾 ✓ / 非空框保持 ✓ /
+  空→空 ✓ (7/7, artifacts\test_apply_readback.js);
+- 服务端重启加载补丁(实例 6:52:42), focus_read 冒烟正常;
+- 遗留: WeChat composer TextPattern 是否谎报 0 未实测(窗口已关), 只读探针
+  artifacts\probe_caret.py 备用; 手机端需刷新页面加载新 JS。
+
 ## 2026-12-05 — 🐛 修复⑩：进群聊/切会话误弹键盘（兜底2 加距离门槛, 方案A）
 
 ### 复现与定位

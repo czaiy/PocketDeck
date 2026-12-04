@@ -277,6 +277,50 @@ def _srv_tap(key_name: str, n: int = 1) -> None:
             press_key(key_name)
 
 
+# ---- 注入文本直通通道(修复⑪ 2026-12-05): 英文字母不再触发电脑端中文输入法 ----
+# 第一性原理: pynput 的 KeyCode._parameters 对可映射字符(VkKeyScan 命中, ASCII 字母/数字)
+# 发送真实 VK 码 —— 真实按键会被电脑端中文输入法(微软拼音, TSF)拦进拼音组合框,
+# 手机打 "dfdd..." 实测在电脑端弹出拼音候选。非 ASCII(中文)VkKeyScan 不命中, 本来就走
+# KEYEVENTF_UNICODE(VK_PACKET) 直通产生 WM_CHAR, 不经 IME —— 中文注入一直正常即实证。
+# 现把注入文本统一强制走 UNICODE 通道: 只影响注入动作本身, 不切换/不恢复输入法状态,
+# 天然满足「只在手机输入时生效」。切英文兜底 _ime_ensure_english 保留(喂回车/方向键防吃)。
+from pynput._util.win32 import SendInput as _win_SendInput, INPUT as _win_INPUT, \
+    INPUT_union as _win_INPUT_union, KEYBDINPUT as _win_KEYBDINPUT   # noqa: E402  复用 pynput 已声明的 SendInput 结构
+_KEYEVENTF_UNICODE = _win_KEYBDINPUT.UNICODE
+_KEYEVENTF_KEYUP = _win_KEYBDINPUT.KEYUP
+
+
+def _kb_send_unicode(u16: str, is_press: bool) -> None:
+    """SendInput 直发一个 UTF-16 码元(wVk=0, wScan=码元, KEYEVENTF_UNICODE)"""
+    ki = _win_KEYBDINPUT(wVk=0, wScan=ord(u16), dwFlags=_KEYEVENTF_UNICODE,
+                         time=0, dwExtraInfo=None)
+    if not is_press:
+        ki.dwFlags |= _KEYEVENTF_KEYUP
+    _win_SendInput(1, ctypes.byref(_win_INPUT(type=_win_INPUT.KEYBOARD,
+                                              value=_win_INPUT_union(ki=ki))),
+                   ctypes.sizeof(_win_INPUT))
+
+
+def _kb_type_text(text: str) -> None:
+    """注入文本(替代 _KB.type): 控制符退回真实按键, 其余全部 UNICODE 直通"""
+    for ch in text:
+        if ch == '\n':
+            _KB.press(KbKey.enter)
+            _KB.release(KbKey.enter)
+        elif ch == '\t':
+            _KB.press(KbKey.tab)
+            _KB.release(KbKey.tab)
+        elif ch == '\b':
+            _KB.press(KbKey.backspace)
+            _KB.release(KbKey.backspace)
+        elif ch == '\r':
+            continue   # \r\n 归一后不落 \r
+        else:
+            for u in ch.encode('utf-16-le').decode('utf-16-le'):   # 代理对逐码元发
+                _kb_send_unicode(u, True)
+                _kb_send_unicode(u, False)
+
+
 def _srv_doc_anchor(end: bool) -> None:
     """Ctrl+End / Ctrl+Home: 文档级定位(整框镜像下, 岛坐标==字段绝对坐标才可用)"""
     pyautogui.hotkey("ctrl", "end" if end else "home")
@@ -957,7 +1001,7 @@ def stream_input(data: dict) -> str:
                     _KB.press(KbKey.backspace)
                     _KB.release(KbKey.backspace)
                 if ins:
-                    _KB.type(ins)
+                    _kb_type_text(ins)
                 _SRV_BUF = ""
                 _SRV_CARET = None
                 _SRV_FULL = False
@@ -988,7 +1032,7 @@ def stream_input(data: dict) -> str:
                     _KB.press(KbKey.backspace)
                     _KB.release(KbKey.backspace)
                 if ins:
-                    _KB.type(ins)
+                    _kb_type_text(ins)
                 _SRV_BUF = _g_splice(_SRV_BUF, p, n_del, ins)
                 _SRV_CARET = p + _g_len(ins)
         else:
@@ -997,7 +1041,7 @@ def stream_input(data: dict) -> str:
                 _KB.press(KbKey.backspace)
                 _KB.release(KbKey.backspace)
             if ins:
-                _KB.type(ins)
+                _kb_type_text(ins)
             if key:
                 _srv_tap(key, n_key)
             if _SRV_CARET is not None:
@@ -2818,8 +2862,19 @@ def _uia_focus_text_read_impl(win_rect):
                 # 符号约定: RichEdit 系 provider 返回 -(偏移) (2026-11-25 记事本探针实证),
                 # 统一取绝对值再校验 —— 否则负偏移被丢弃 -> caret=None -> 兜底 Ctrl+End 拽尾
                 off = abs(probe.CompareEndpoints(EP.Start, sel[0], EP.Start))  # 与选区起点的字符距 = 光标绝对偏移
+                # provider 谎报守卫(2026-12-05 同步光标在最前修复): 部分自绘框架(微信 mmui 等)
+                # 未实现真实选区, 把整个文档当 selection 返回 —— 首尾端点都与 DocumentRange
+                # 相等, 算出的 off 恒为 0。带文字的输入框会被当成「光标在字段头」回给手机端,
+                # 预填/对账后手机光标落在最前面, 接着打字全插在开头。判定「未报光标」,
+                # 走 caret=None 盲区兜底(手机端空框预填放末尾, 不动电脑光标)。
+                whole = False
+                try:
+                    whole = (sel[0].CompareEndpoints(EP.Start, doc, EP.Start) == 0
+                             and sel[0].CompareEndpoints(EP.End, doc, EP.End) == 0)
+                except Exception:
+                    whole = False
                 if total is None or 0 <= off <= total:
-                    caret = off
+                    caret = None if whole else off
         except Exception:
             pass
         try:
